@@ -22,8 +22,8 @@
   },
   "dependencies": {
     "electron-store": "^8.1.0",
-    "electron-updater": "^6.8.9",
-    "socks": "^2.8.3"
+    "electron-updater": "^6.8.11",
+    "socks": "^2.8.11"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
