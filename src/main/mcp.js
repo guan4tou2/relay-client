@@ -17,19 +17,21 @@ function createMcp(app, deps) {
     key = '';
   }
 
-  function change(enabled, restoring = false) {
+  function change(enabled, restoring = false, rotate = false) {
     pending = pending.catch(() => {}).then(async () => {
       if (quitting) return state();
       if (!enabled) {
         stop();
         config.setMcpKey(null);
-      } else if (!server) {
+      } else if (!server || rotate) {
+        if (rotate && !server) throw new Error('MCP disabled');
         const next = restoring ? config.getMcpKey() : crypto.randomBytes(32).toString('hex');
         if (typeof next !== 'string' || !/^[a-f0-9]{64}$/.test(next)) return state();
         const opened = await listen(next, { ...deps, version: app.getVersion() });
         if (quitting) { opened.close(); return state(); }
         try { if (!restoring) config.setMcpKey(next); }
         catch (err) { opened.close(); throw err; }
+        server?.close();
         server = opened;
         key = next;
       }
@@ -63,6 +65,36 @@ function createMcp(app, deps) {
         return change(enabled);
       });
       ipc.handle('mcp-config', clientConfig);
+      ipc.handle('mcp-rotate', () => change(true, false, true));
+      ipc.handle('mcp-activity', () => ({
+        ...state(), clients: 0, recent: [], ...server?.activity(),
+        tools: require('./mcp-tools').tools.map(t => t.name),
+      }));
+      ipc.handle('mcp-test', async () => {
+        if (!server) return false;
+        const { command, args, env } = clientConfig().mcpServers.relayclient;
+        const request = JSON.stringify({ jsonrpc:'2.0', id:1, method:'ping' }) + '\n';
+        return new Promise(resolve => {
+          const child = require('node:child_process').spawn(command, args, {
+            cwd: app.isPackaged ? path.dirname(process.execPath) : __dirname,
+            env: { ...process.env, ...env }, windowsHide: true, stdio: ['pipe','pipe','ignore'],
+          });
+          const timer = setTimeout(() => finish(false), 6000);
+          function finish(ok) { clearTimeout(timer); resolve(ok); child.kill(); }
+          child.once('error', () => finish(false));
+          child.once('exit', () => { clearTimeout(timer); resolve(false); });
+          child.stdin.on('error', () => finish(false));
+          let buf = '';
+          child.stdout.on('data', chunk => {
+            buf += chunk;
+            if (buf.includes('\n')) {
+              try { const r = JSON.parse(buf); finish(r.id === 1 && !!r.result); }
+              catch { finish(false); }
+            }
+          });
+          child.stdin.write(request);
+        });
+      });
     },
   };
 }

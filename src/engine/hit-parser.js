@@ -12,7 +12,7 @@
 // 導致這段最新、最沒把握的邏輯完全無法單元測試。
 
 // `inbound connection from` 也要吃掉：它每條連線一行，留著會把 app.log 灌滿
-const PARSED = /router: (match\[|sniffed protocol)|inbound connection (to|from)|outbound connection to|connection closed/;
+const PARSED = /found process (path|name):|router: (match\[|sniffed protocol)|inbound connection (to|from)|outbound connection to|connection closed/;
 
 const PENDING_MAX = 2048;
 
@@ -41,6 +41,13 @@ class HitParser {
         this.pending.delete(oldest);
       }
       this.pending.set(id, { host: m[1], info: null });
+      return true;
+    }
+
+    m = line.match(/found process (?:path|name): (.+)$/);
+    if (m) {
+      const c = this.pending.get(id);
+      if (c) c.exe = m[1].split(/[\\/]/).pop().slice(0,160);
       return true;
     }
 

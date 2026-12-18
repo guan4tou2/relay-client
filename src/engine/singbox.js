@@ -168,7 +168,7 @@ class SingBoxEngine extends EventEmitter {
     routeRules.push({ port: 53, action: 'hijack-dns' });
     // 1.5) 內建保護規則：本機與內網一律直連。排在使用者規則「之前」，
     //      否則任何較寬鬆的規則（例如「Chrome → 代理」）都會把 LAN 流量搶走。
-    if (lanDirect) routeRules.push({ ip_cidr: [...PRIVATE_CIDRS], outbound: 'direct' });
+    if (lanDirect) routeRules.push({ domain: ['localhost','localhost.'], ip_cidr: [...PRIVATE_CIDRS], outbound: 'direct' });
 
     // 2) 規則表（先命中先贏，順序就是表的順序）
     for (const r of active) {
@@ -330,7 +330,7 @@ class SingBoxEngine extends EventEmitter {
     routeRules.push({ port: 53, action: 'hijack-dns' });
 
     // 內網保護在封鎖模式同樣要放在最前面，否則 catch-all 會把使用者的內網也切斷
-    if (lanDirect) routeRules.push({ ip_cidr: [...PRIVATE_CIDRS], outbound: 'direct' });
+    if (lanDirect) routeRules.push({ domain: ['localhost','localhost.'], ip_cidr: [...PRIVATE_CIDRS], outbound: 'direct' });
     // MERGE §6：使用者可以把保護範圍收窄到指定程式。
     // 這時不再依規則表，而是只擋這幾支的連線（不管它們原本走哪），
     // 其餘程式落到 final: direct，引擎挂掉時還能上網。
@@ -374,8 +374,8 @@ class SingBoxEngine extends EventEmitter {
 
     // 內建「本機與內網」在產生設定時排在所有使用者規則之前，模擬器也必須先比，
     // 否則測 10.0.0.5 會告訴使用者走代理，實際引擎卻是直連。
-    if (lanDirect && PRIVATE_CIDRS.some(c => cidrContains(c, ctx.dest))) {
-      return { matched: true, builtin: true, by: 'lan', ruleId: null, ruleName: '本機與內網', target: 'direct', detail: 'ip_cidr=private' };
+    if (lanDirect && (/^localhost\.?$/i.test(ctx.dest) || PRIVATE_CIDRS.some(c => cidrContains(c, ctx.dest)))) {
+      return { matched: true, builtin: true, by: 'lan', ruleId: null, ruleName: '本機與內網', target: 'direct', detail: /^localhost/i.test(ctx.dest) ? 'domain=localhost' : 'ip_cidr=private' };
     }
 
     for (const r of (rules || []).filter(x => x && x.on !== false)) {

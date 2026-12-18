@@ -72,6 +72,15 @@ test('default off, stdio round trip, restart persistence, disconnect and key rot
     child.stdin.write(init + '\n' + rpc('tools/list', {}, 2) + '\n');
     expect(JSON.parse((await lines.next()).value).result.serverInfo.name).toBe('RelayClient');
     expect(JSON.parse((await lines.next()).value).result.tools).toHaveLength(7);
+    expect(await handlers['mcp-test']()).toBe(true);
+    child.stdin.write(rpc('tools/call',{name:'get_status',arguments:{}},3)+'\n');
+    await lines.next();
+    const activity = handlers['mcp-activity']();
+    expect(activity.clients).toBeGreaterThan(0);
+    expect(activity.recent).toEqual([{name:'get_status',ok:true,at:expect.any(Number)}]);
+    await handlers['mcp-rotate']();
+    expect(deps.config.getMcpKey()).not.toBe(env.RELAY_MCP_KEY);
+    expect(handlers['mcp-activity']().clients).toBe(0);
     await handlers['mcp-enable'](null, false);
     await exit;
     expect(deps.config.getMcpKey()).toBeNull();

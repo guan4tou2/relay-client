@@ -84,6 +84,21 @@ describe('RemoteRouteManager — 中繼跑在獨立行程', () => {
     rm.dispose();
   });
 
+  test('live snapshot from relay worker only contains active sockets',async()=>{
+    const rm = mkRm({spawn:spawnNode});
+    const port = await freePort();
+    let client;
+    try {
+      await rm.start({ id:'live',localPort:port,kind:'socks5',hops:[{type:'socks5',host:'127.0.0.1',port:upPort}] });
+      client = (await SocksClient.createConnection({proxy:{host:'127.0.0.1',port,type:5},command:'connect',
+        destination:{host:'localhost',port:destPort},timeout:8000})).socket;
+      const rows = await rm.connections();
+      expect(rows).toEqual([expect.objectContaining({host:'localhost',port:destPort,route:'live',start:expect.any(Number)})]);
+      await rm.stopAll();
+      expect(await rm.connections()).toEqual([]);
+    } finally { client?.destroy(); rm.dispose(); }
+  });
+
   test('中繼的紀錄與統計會轉送回主行程', async () => {
     const rm = mkRm({ spawn: spawnNode });
     const logs = []; const stats = [];

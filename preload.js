@@ -30,6 +30,12 @@ contextBridge.exposeInMainWorld('api', {
 
   // Settings
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  mcpActivity: () => ipcRenderer.invoke('mcp-activity'),
+  mcpTest: () => ipcRenderer.invoke('mcp-test'),
+  mcpRotate: () => ipcRenderer.invoke('mcp-rotate'),
+  portHealth: () => ipcRenderer.invoke('port-health'),
+  testChain: id => ipcRenderer.invoke('test-chain', id),
+  connections: () => ipcRenderer.invoke('live-connections'),
   getMcpState: () => ipcRenderer.invoke('mcp-state'),
   setMcpEnabled: enabled => ipcRenderer.invoke('mcp-enable', enabled),
   getMcpConfig: () => ipcRenderer.invoke('mcp-config'),

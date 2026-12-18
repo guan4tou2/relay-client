@@ -183,6 +183,7 @@ async function ensureSplitRoutesStarted() {
 }
 
 function registerIpc(ipcMain) {
+  require('./operations').register(ipcMain, { config, runningRoutes, checkPortFree, resolveRoute, getRouteManager });
   ipcMain.handle('get-routes', () => config.getRoutes());
   ipcMain.handle('get-route-status', () => (routeManager ? routeManager.status() : []));
 

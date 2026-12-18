@@ -22,6 +22,12 @@ const healthCheck = require('../src/main/config-health').createConfigHealth({
   saveSplit:patch=>Object.assign(split,patch),
 },async()=>null);
 const handlers = {
+  'list-processes':()=>[],
+  'port-health':()=>routes.map((r,i)=>({id:r.id,port:r.localPort,status:i?'occupied':'running'})),
+  'test-chain':()=>({ms:42}),
+  'live-connections':()=>({rows:[{host:'demo.example',port:443,exe:'sample.exe',route:'r0',up:128,down:2048,start:Date.now()-3000}],
+    hits:[{dest:'demo.example:443',exe:'sample.exe',route:'r0',rule:2,at:Date.now()}]}),
+  'mcp-activity':()=>({enabled:false,clients:0,tools:require('../src/main/mcp-tools').tools.map(t=>t.name),recent:[]}),
   'config-health':()=>healthCheck.scan(),
   'repair-targets':(_,request)=>healthCheck.repair(request),
   'mcp-state': () => ({ enabled: false, failed: false }),
@@ -56,6 +62,10 @@ function storageTest() {
   config.setCipher({encrypt: s => safeStorage.encryptString(s), decrypt: b => safeStorage.decryptString(b)});
   config.beginHistory(path.join(profile, 'versions'));
   const s = config.addServer({ name:'fixture-unique-sample', host:'sample.invalid', port:8080 });
+  for (let i=0;i<22;i++) config.updateServer(s.id,{latency:i,lastTest:100+i});
+  const samples = config.getServer(s.id).samples;
+  assert.equal(samples.length,20);
+  assert.deepEqual(samples[0],{ms:2,at:102});
   config.setRoutes([{id:'r-test', hops:[s.id]}]);
   const history = config.history();
   const saved = history.save('fixture', true);
@@ -352,7 +362,47 @@ async function run() {
   assert(await read("document.querySelectorAll('#view-home .metric-link').length===4 && $('tabseg').querySelector('[aria-selected=true]').dataset.short==='總覽'"));
   await read("document.querySelector('[data-card=nodes] button').click()");
   assert.equal(await read('state.tab'), 'servers');
-  await read("showTab('home'); displayInsights('home')");
+  const snap = async name => {
+    if (!process.env.RELAY_QA_SHOTS) return;
+    await new Promise(resolve=>setTimeout(resolve,200));
+    fs.writeFileSync(path.join(process.env.RELAY_QA_SHOTS,name+'.png'),(await win.webContents.capturePage()).toPNG());
+  };
+  await read("$('srvMode').click()");
+  assert(await read("!!document.querySelector('#serverGrid.cards [data-server]')"));
+  await snap('cards');
+  await read("$('srvMode').click(); showTab('diagnostics'); renderDiagnostics()");
+  assert(await read("$('portRows').textContent.includes('占用')"));
+  await snap('checks');
+  await read("state.settings.testTarget={host:'example.org',port:443};renderDiagnostics()");
+  await read("document.querySelector('.probe').onclick()");
+  assert(await read("$('portRows').textContent.includes('42 ms')"));
+  await read("showTab('monitor')");
+  await new Promise(resolve=>setTimeout(resolve,150));
+  assert(await read("$('flowList').textContent.includes('sample.exe')"));
+  await snap('monitor');
+  await read("$('flowSearch').value='no-match'; $('flowSearch').dispatchEvent(new Event('input'))");
+  assert(await read("!!$('flowAction')"));
+  await read("$('flowAction').click();$('flowPrivacy').click()");
+  assert(await read("!$('view-monitor').innerHTML.includes('sample.exe') && ! $('view-monitor').innerHTML.includes('demo.example')"));
+  await read("$('flowPrivacy').click(); $('flowHistory').click()");
+  assert(await read("$('flowList').textContent.includes('第 2 條')"));
+  await read("document.querySelector('[data-create]').click()");
+  assert(await read("state.splitDraft.when.dest.value==='demo.example' && state.splitDraft.when.app.value==='sample.exe'"));
+  await read("closeSplitSheet();showTab('home'); displayInsights('home')");
+  await snap('summary');
+  if (process.env.RELAY_QA_SHOTS) {
+    win.setSize(1280,800);
+    await read("setTheme('淺色');showTab('home');displayInsights('home')");
+    await snap('wide');
+    await read("openOpsSettings('MCP')");
+    await snap('mcp');
+    win.setSize(800,550);
+    await read("showTab('monitor')");
+    await snap('narrow');
+    win.setSize(900,700);
+    await read("setTheme('深色');showTab('home');displayInsights('home')");
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
   assert.deepEqual(await headerGeometry(), initialHeader);
   await read("ses('r0').series=new TrafficHistory(200);ses('r0').series.add(512,1024);$('trendLive').click()");
   assert(await read("$('liveChart').textContent.includes('1.0 KB/s')"));

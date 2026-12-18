@@ -120,7 +120,7 @@ function homeRoutes() {
     const text = {running:'執行中', closing:'停止中', connecting:'啟動中', failing:'啟動失敗'}[status] || (r.enabled === false ? '已停用' : '未啟動');
     return `<button class="home-route" title="${esc(r.label || '未命名路由')}" data-inspect="${esc(r.id)}"><span>${esc(r.label || '未命名路由')}<small>${r.kind === 'http' ? 'HTTP' : 'SOCKS5'} · 127.0.0.1:${esc(String(r.localPort))}</small></span>
       ${last?.lastTest ? `<small class="last-probe" title="首跳伺服器上次測試 · ${esc(new Date(last.lastTest).toLocaleString('zh-TW'))}">首跳 ${last.latency != null && last.latency >= 0 ? Number(last.latency)+' ms' : '失敗'}</small>` : ''}
-      <span class="route-health ${status === 'running' ? 'live' : status === 'failing' ? 'failed' : ''}">${text}</span></button>`;
+      <span class="route-health ${status === 'running' ? 'live' : status === 'failing' ? 'failed' : ''}">${text}<small>${esc(chainLabel(r))}</small></span></button>`;
   }).join('') || '<button class="home-route" data-go="dashboard">建立第一條路由 →</button>';
 }
 
@@ -173,7 +173,7 @@ function drawInsights(tab) {
     <div class="summary-grid">${metrics.map(([label,value], i) => `<div class="rc-box"><small>${label}</small><strong data-metric="${i}">${value}</strong></div>`).join('')}</div>
     <div class="rc-box trend-panel">${home ? '<div id="weekChart">' + chart.html + '</div><div id="liveChart" hidden></div>' : chart.html}</div>
     ${home ? `<div class="home-columns">
-      <section class="rc-box"><div class="rc-heading"><b>路由狀態</b><button data-go="dashboard">全部路由 →</button></div>
+      <section class="rc-box"><div class="rc-heading"><b>路由健康</b><button data-go="diagnostics">檢查串鏈</button><button data-go="dashboard">全部路由 →</button></div>
       <div id="homeRoutes">${homeRoutes()}</div></section>
       <section class="rc-box"><div class="rc-heading"><b>最近活動</b><button data-go="inbox">全部通知 →</button></div>
       <div id="recentEvents">${noticeRows(notices.slice(0,4))}</div></section></div>` :

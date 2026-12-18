@@ -69,9 +69,10 @@ function recentCommands() {
   }
   return commands;
 }
-const navGroups = [['工作','home','dashboard','split','servers'],['分析與紀錄','usage','logs','inbox'],['管理','archive','creds']];
+const navGroups = [['工作區','home','dashboard','servers','split'],['監控','monitor','usage','logs','inbox'],['管理','diagnostics','creds','archive']];
 function layoutOrder(key,ids) {
-  const saved = (localStorage[key] || '').split(',');
+  const prior = {'工作區':'工作','監控':'分析與紀錄'}[key];
+  const saved = (localStorage[key] || (prior && localStorage[prior]) || '').split(',');
   return [...new Set([...saved.filter(id=>ids.includes(id)),...ids])];
 }
 function orderedTabs() {
@@ -140,7 +141,7 @@ function buildStudioSettings() {
     <p role="status" id="debugState"></p>
     <div class="rc-tools"><button id="fixTray">重建系統匣圖示</button><button id="oldSetup">顯示先前安裝檔</button><button id="dropDraft">清除復原草稿</button></div>
     <p>僅加密保存編輯中的名稱與群組，最多 24 小時。更新前若有安裝快取，保留一份供手動回復。</p></details>
-    <details><summary>版本更新紀錄 · 1.7.0</summary><p>1.7.0 · 總覽可切換即時速率與七日用量。健康檢查可預覽、批次修復和復原失效的分流走向。</p><p>1.6.1 · 總覽卡片可開啟相關頁面，精簡側欄顯示文字。設定支援分類篩選及複製 Codex 用的 TOML。</p><p>1.6.0 · 新增唯讀 MCP，可查詢路由與流量、模擬分流。預設關閉。</p><p>1.5.0 · 新增限時診斷、草稿及異常復原、低記憶體處理。</p><p>1.4.2 · 改善睡眠喚醒、工作區異常復原和版本更新提示。</p><p>1.4.1 · Windows 會記住最大化狀態，移除螢幕後可找回視窗。改善從系統匣返回與草稿保護。</p><p>1.4.0 · 新增未儲存提醒、逐項還原預覽、通知篩選、隱私畫面、迷你視窗及可調整的總覽。背景閒置時會釋放大型清單。</p></details>
+    <details><summary>版本更新紀錄 · 1.9.0</summary><p>1.9.0 · 新增健康檢查頁、串鏈測試、即時連線與命中紀錄。伺服器支援卡片、測試趨勢，MCP 可查看活動、測試及換鑰。</p><p>1.7.0 · 總覽可切換即時速率與七日用量。健康檢查可預覽、批次修復和復原失效的分流走向。</p><p>1.6.1 · 總覽卡片可開啟相關頁面，精簡側欄顯示文字。設定支援分類篩選及複製 Codex 用的 TOML。</p><p>1.6.0 · 新增唯讀 MCP，可查詢路由與流量、模擬分流。預設關閉。</p><p>1.5.0 · 新增限時診斷、草稿及異常復原、低記憶體處理。</p><p>1.4.2 · 改善睡眠喚醒、工作區異常復原和版本更新提示。</p><p>1.4.1 · Windows 會記住最大化狀態，移除螢幕後可找回視窗。改善從系統匣返回與草稿保護。</p><p>1.4.0 · 新增未儲存提醒、逐項還原預覽、通知篩選、隱私畫面、迷你視窗及可調整的總覽。背景閒置時會釋放大型清單。</p></details>
     <div class="rc-tools"><button id="clearRecent">清除本次最近瀏覽、編輯與搜尋</button></div></section>`);
   initHealthPanel();
   $('resources').ontoggle = () => updateStudio(state.tab);
@@ -324,7 +325,7 @@ function setupHome(rows,rank,names) {
   const root = $('view-home'), grid = root.querySelector('.summary-grid');
   const labels = {active:'執行路由',nodes:'伺服器',connections:'連線數',week:'近七天流量'};
   const cards = Object.fromEntries(Object.keys(labels).map((key,i)=>[key,grid.children[i]]));
-  const links = {active:'dashboard', nodes:'servers', connections:'logs', week:'usage'};
+  const links = {active:'dashboard', nodes:'servers', connections:'monitor', week:'usage'};
   for (const [id,card] of Object.entries(cards)) {
     const [tab,label,icon] = consoleTabs.find(item => item[0] === links[id]);
     card.dataset.card = id;

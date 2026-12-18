@@ -161,9 +161,13 @@ function updateServer(id, updates) {
   if (idx === -1) return null;
   const patch = { ...updates };
   if ('password' in patch) patch.password = keepOrSeal(patch.password, servers[idx].password);
+  if (Number.isFinite(patch.lastTest) && Number.isFinite(patch.latency)) {
+    const previous = Array.isArray(servers[idx].samples) ? servers[idx].samples : [];
+    patch.samples = [...previous.slice(-19), { at: patch.lastTest, ms: patch.latency }];
+  }
   servers[idx] = { ...servers[idx], ...patch, id };
   const write = () => store.set('servers', servers);
-  if (Object.keys(patch).every(k => ['latency', 'lastTest', 'status', 'lastError'].includes(k))) write();
+  if (Object.keys(patch).every(k => ['latency', 'lastTest', 'status', 'lastError', 'samples'].includes(k))) write();
   else change('編輯伺服器', write);
   return openServer(servers[idx]);
 }

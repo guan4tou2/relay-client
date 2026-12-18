@@ -14,6 +14,7 @@ class HttpBridge extends EventEmitter {
     super();
     this.server = null;
     this.connections = 0;
+    this.flows = new (require('./flows'))();
     this.bytesUp = 0;
     this.bytesDown = 0;
     this.activeSockets = new Set();
@@ -100,6 +101,7 @@ class HttpBridge extends EventEmitter {
       this.activeSockets.add(clientSocket);
       this.activeSockets.add(remoteSocket);
 
+      this.flows.track(clientSocket, remoteSocket, host, port);
       noDelay(clientSocket, remoteSocket);
       clientSocket.pipe(remoteSocket);
       remoteSocket.pipe(clientSocket);
@@ -185,6 +187,7 @@ class HttpBridge extends EventEmitter {
       }
       }
 
+      this.flows.track(req.socket, remoteSocket, host, port);
       remoteSocket.write(rawReq);
       this.bytesUp += Buffer.byteLength(rawReq);
 

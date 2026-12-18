@@ -32,8 +32,10 @@ function session(deps) {
     if (!tools.some(t => t.name === name) || !validArgs(name, args)) return error(-32602, 'Invalid tool or arguments', id);
     try {
       const data = await query(name, args, deps);
+      deps.record?.(name, true);
       return ok({ content: [{ type: 'text', text: JSON.stringify(data) }] });
     } catch {
+      deps.record?.(name, false);
       return ok({ isError: true, content: [{ type: 'text', text: 'Query failed' }] });
     }
   };
@@ -61,6 +63,7 @@ async function serve(socket, key, deps) {
         if (!/^[a-f0-9]{64}$/.test(nonce) || proof !== sign('client' + challenge + nonce)) return;
         socket.write(sign('server' + challenge + nonce) + '\n');
         socket.setTimeout(0);
+        deps.connected?.(socket);
         authorized = true;
         continue;
       }
@@ -77,6 +80,15 @@ function listen(key, deps) {
   const id = 'relay-mcp-' + crypto.createHash('sha256').update(key).digest('hex').slice(0, 32);
   const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\' + id : '\0' + id;
   const sockets = new Set();
+  const clients = new Set();
+  const recent = [];
+  deps = { ...deps, connected(socket) {
+    clients.add(socket);
+    socket.once('close', () => clients.delete(socket));
+  }, record(name, ok) {
+    recent.unshift({ name, ok, at: Date.now() });
+    if (recent.length > 30) recent.pop();
+  } };
   const server = net.createServer(socket => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
@@ -87,6 +99,7 @@ function listen(key, deps) {
     server.on('error', reject);
     server.listen(endpoint, () => resolve({
       id,
+      activity: () => ({ clients: clients.size, recent: recent.slice() }),
       close() {
         server.close();
         for (const socket of sockets) socket.destroy();

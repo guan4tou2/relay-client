@@ -5,6 +5,8 @@ const consoleTabs = [
   ['dashboard','路由','M3 7h18l-4-4M21 17H3l4 4','1'],
   ['split','分流規則','M5 3v11q0 5 5 5h10m-4-4 4 4-4 4M5 13q0-6 6-6h9m-4-4 4 4-4 4','2'],
   ['servers','伺服器','M3 3h18v7H3zM3 14h18v7H3zM7 6v1M7 17v1','3'],
+  ['monitor','即時連線','M2 12h5l3-8 4 16 3-8h5',''],
+  ['diagnostics','健康檢查','M9 3h6v4H9zM6 5H4v16h16V5h-2M8 14l3 3 5-6',''],
   ['usage','流量分析','M3 3v18h18M7 16v-5m5 5V4m5 12V8',''],
   ['logs','活動紀錄','M4 3h16v18H4zM8 8h8M8 12h8M8 16h5','4'],
   ['inbox','通知中心','M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0',''],
@@ -22,6 +24,7 @@ function recordNotice(text, color) {
   notices.unshift({ text: String(text).slice(0, 500), color, at: now, count: (prior?.count || 0) + 1, read: false });
   if (notices.length > 150) notices.pop();
   $('unread').textContent = String(notices.filter(n => !n.read).length);
+  updateBadges();
   if (state.tab === 'inbox') renderInbox();
   if (state.tab === 'home' && $('recentEvents')) $('recentEvents').innerHTML = noticeRows(notices.slice(0,4));
 }
@@ -41,6 +44,7 @@ function renderInbox() {
     for (const id of ['noticeQuery','onlyUnread','severity']) $(id).oninput = renderInbox;
   }
   $('unread').textContent = String(notices.filter(n=>!n.read).length);
+  updateBadges();
   const q = $('noticeQuery').value.trim().toLowerCase(), level = $('severity').value;
   const filtered = notices.filter(n=>{
     const severity = n.color==='var(--red)'?'red':n.color==='var(--amber)'?'amber':'info';

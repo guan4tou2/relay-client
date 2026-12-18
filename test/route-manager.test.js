@@ -74,6 +74,13 @@ describe('RouteManager — 多端口、各自綁不同上游', () => {
     await mgr.start({ id: 'chain', localPort: p, kind: 'socks5', hops: [hop(aport), hop(bport)] });
     const s = await viaPort(p, { host: '127.0.0.1', port: destPort });
     expect(await readUntil(s, BANNER.length)).toContain(BANNER);
+    expect(mgr.connections()).toEqual([expect.objectContaining({route:'chain',port:destPort,down:expect.any(Number)})]);
+    const {testChain} = require('../src/main/operations');
+    const probe = await testChain({
+      config:{ getRoutes:()=>[{id:'chain',hops:['a','b']}],getSettings:()=>({testTarget:{host:'127.0.0.1',port:destPort}}) },
+      resolveRoute:()=>({hops:[hop(aport),hop(bport)]}),
+    },'chain');
+    expect(probe.ms).toBeGreaterThanOrEqual(0);
     s.destroy(); await close(A); await close(B);
   });
 
