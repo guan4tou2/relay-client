@@ -1,11 +1,18 @@
 #app {height:100%}
-#rail {display:flex; flex-direction:column}
+#rail {display:flex; flex-direction:column;container:rail / inline-size}
 #collapseRail {flex:none}
 #rail #tabseg {display:flex; flex-direction:column; flex:1}
 #rail #tabseg button {margin-top:0;flex:none;position:relative}
 #rail #tabseg [data-tab=settings] {margin-top:auto}
 #tabseg [aria-selected=true]::before {content:"";position:absolute;left:0;width:3px;height:17px;background:var(--accent);border-radius:4px}
 .nav-group {font-weight:600;font-size:11px;color:var(--text3);padding:9px 11px 3px;letter-spacing:.08em}
+@container rail (max-width:80px) {
+  #rail #tabseg {gap:clamp(2px,calc(2vh - 10px),6px)}
+  #rail #tabseg button {height:clamp(36px,calc(8vh - 9px),50px);flex-direction:column;gap:3px;padding:0;line-height:1.1}
+  #rail #tabseg button::after {content:attr(data-short);font-size:11px}
+  #rail #tabseg button::before {height:22px}
+  #rail #tabseg button[aria-selected=true] {background:var(--accent-dim)}
+}
 @media(max-height:660px){#rail .nav-group {display:none!important}}
 .studio-icon,#showWorkspace,#noticeList button {border:none;cursor:pointer;background:transparent;color:var(--text2);border-radius:8px;padding:7px;-webkit-app-region:no-drag}
 .studio-icon {display:grid;place-items:center;width:30px;height:32px}
@@ -14,15 +21,66 @@
 #noticeList .seen span {color:var(--text2)}
 #recentEvents .rc-item {position:relative}
 #recentEvents .rc-item:not(:last-child)::after {content:"";position:absolute;top:calc(50% + 6px);left:3px;height:calc(100% - 11px);border-left:1px solid var(--sep)}
-#view-home .summary-grid {grid-template-columns:repeat(auto-fit,minmax(min(140px,23%),1fr))}
+#view-home .summary-grid {display:flex;gap:12px}
 .summary-grid [draggable] {cursor:grab}
+#view-home .summary-grid .rc-box {position:relative;flex:1;padding:14px 16px;border-radius:12px}
+#view-home .summary-grid small {font-size:13px}
+#view-home .summary-grid strong {font-size:clamp(21px,2.1vw,28px);line-height:1.15;letter-spacing:-.4px}
+.metric-link {display:grid;place-items:center;position:absolute;right:10px;top:10px;width:30px;height:30px;
+  color:var(--accent);background:var(--accent-dim);border:0;border-radius:9px;cursor:pointer}
+.metric-link:hover,#view-home #details {background:var(--accent);color:var(--on-accent);border-color:transparent}
+#view-home #details:hover {filter:brightness(1.09)}
+#view-home .trend-panel {padding-bottom:0}
+#view-home .trend-panel .rc-heading {margin-bottom:5px}
+#view-home .usage-graph {height:clamp(105px,17vh,190px)}
+#view-home .usage-strip {margin-top:12px;padding:12px 0;border-top:1px solid var(--sep)}
+#view-home .rc-heading > b {font-size:14px}
+#view-home .home-route {padding:9px 5px}
+#view-home .home-route:focus-visible {border-radius:6px}
+#view-home .home-route small {font-weight:400}
+#view-home .rc-box {margin-bottom:12px}
+@media(min-width:800px) {
+  #view-home .home-columns {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+}
+@media(max-width:900px) {
+  #view-home .summary-grid {gap:8px}
+  #view-home .summary-grid .rc-box {padding:12px}
+}
+#view-dash {container-type:inline-size}
+@container (min-width:515px) {
+  #view-dash .rc-metrics {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 .usage-strip,.usage-strip>div {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .usage-strip {justify-content:space-between;padding:12px 17px}
 .usage-strip span,.history button {max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brush {position:absolute;inset:0 auto 0 0;pointer-events:none;background:var(--accent-dim)}
 .trend-area {touch-action:pan-y;user-select:none}
-.settings-find {margin-bottom:12px}
-.settings-find input {width:min(100%,390px)}
+.settings-find {position:sticky;top:-18px;z-index:3;background:var(--bg);padding:16px 0 12px;margin-top:-16px}
+.settings-find input {width:clamp(200px,26vw,340px)}
+.settings-find .rc-heading {margin-bottom:10px}
+#settingsCount {color:var(--text2);font-size:12px}
+#settingsCategories {display:flex;gap:18px;border-bottom:1px solid var(--sep)}
+#settingsCategories button,#settingsEmpty button {background:none;border:0;color:var(--text2);padding:9px 4px;font-size:13px;cursor:pointer}
+#settingsCategories button {border-bottom:2px solid transparent}
+#settingsCategories button:hover {color:var(--text)}
+#settingsCategories button[aria-pressed=true] {color:var(--accent);border-color:currentColor;font-weight:600}
+#settingsEmpty {text-align:center;padding:25px}
+#settingsEmpty button {color:var(--accent);margin-left:12px}
+#view-settings {max-width:1050px;margin-inline:auto}
+#view-settings :is(input,select,button,summary) {scroll-margin-top:115px}
+#view-settings :is(input,select,summary):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#appearance {display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:14px;align-items:end}
+#appearance label {display:grid;gap:6px;min-width:0;font-size:12px;color:var(--text2)}
+#appearance select {width:100%;min-width:0}
+.settings-list,.settings-group {display:flex;flex-direction:column;gap:16px}
+.settings-group {gap:7px}
+#view-settings .settings-group > span {color:var(--text2)!important;font-size:13px!important}
+#view-settings :is(.settings-group > div,.rc-box) {border-radius:12px!important}
+.settings-group [data-sw]:focus-visible {outline-offset:3px}
+#mcpFormat {font:inherit;font-size:12px;background:var(--bg);color:var(--text);border:1px solid var(--sep);height:30px;border-radius:8px;padding-inline:8px}
+#mcpFormat:disabled {opacity:.55}
+@media(max-width:1050px){.settings-find{top:-14px}}
+.compact .settings-find{top:-12px}
 #view-settings .settings-group[hidden],#appearance[hidden],.studio-group>[hidden] {display:none!important}
 .studio-group {margin-top:18px}
 .studio-group details {padding:12px 0;border-bottom:1px solid var(--sep)}

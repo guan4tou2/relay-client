@@ -117,7 +117,18 @@ function updateStudio(tab) {
 }
 function buildStudioSettings() {
   const root = $('view-settings');
-  root.insertAdjacentHTML('afterbegin','<div class="rc-tools settings-find"><input type="search" placeholder="搜尋設定" aria-label="搜尋設定" id="settingsQuery"><span id="settingsCount" role="status"></span></div>');
+  const categories = {
+    '全部': [], '一般': ['外觀','行為'], '連線與保護': ['連線','斷線保護','規則庫'],
+    'MCP': ['MCP 整合'], '資料與更新': ['資料','關於'], '進階': [],
+  };
+  root.insertAdjacentHTML('afterbegin', `<header class="settings-find">
+    <div class="rc-heading"><h2>設定</h2><div class="rc-tools">
+      <span id="settingsCount" role="status"></span>
+      <input type="search" placeholder="搜尋所有設定" aria-label="搜尋所有設定" id="settingsQuery">
+    </div></div>
+    <div id="settingsCategories" role="group" aria-label="設定類別">${Object.keys(categories).map((name,i) =>
+      `<button aria-pressed="${i===0}">${name}</button>`).join('')}</div>
+    </header><div id="settingsEmpty" class="rc-box" hidden>找不到符合的設定<button>清除搜尋</button></div>`);
   root.insertAdjacentHTML('beforeend',`<section class="rc-box studio-group">
     <details><summary>快捷鍵</summary><p class="rc-note">點選欄位，再按 Ctrl 加英文字母，可搭配 Shift。</p>
     <div id="keyRows" class="rc-tools"></div><p role="status" id="keyMessage"></p></details>
@@ -129,7 +140,7 @@ function buildStudioSettings() {
     <p role="status" id="debugState"></p>
     <div class="rc-tools"><button id="fixTray">重建系統匣圖示</button><button id="oldSetup">顯示先前安裝檔</button><button id="dropDraft">清除復原草稿</button></div>
     <p>僅加密保存編輯中的名稱與群組，最多 24 小時。更新前若有安裝快取，保留一份供手動回復。</p></details>
-    <details><summary>版本更新紀錄 · 1.5.0</summary><p>1.5.0 · 新增限時診斷、草稿及異常復原、低記憶體處理。</p><p>1.4.2 · 改善睡眠喚醒、工作區異常復原和版本更新提示。</p><p>1.4.1 · Windows 會記住最大化狀態，移除螢幕後可找回視窗。改善從系統匣返回與草稿保護。</p><p>1.4.0 · 新增未儲存提醒、逐項還原預覽、通知篩選、隱私畫面、迷你視窗及可調整的總覽。背景閒置時會釋放大型清單。</p></details>
+    <details><summary>版本更新紀錄 · 1.6.1</summary><p>1.6.1 · 總覽卡片可開啟相關頁面，精簡側欄顯示文字。設定支援分類篩選及複製 Codex 用的 TOML。</p><p>1.6.0 · 新增唯讀 MCP，可查詢路由與流量、模擬分流。預設關閉。</p><p>1.5.0 · 新增限時診斷、草稿及異常復原、低記憶體處理。</p><p>1.4.2 · 改善睡眠喚醒、工作區異常復原和版本更新提示。</p><p>1.4.1 · Windows 會記住最大化狀態，移除螢幕後可找回視窗。改善從系統匣返回與草稿保護。</p><p>1.4.0 · 新增未儲存提醒、逐項還原預覽、通知篩選、隱私畫面、迷你視窗及可調整的總覽。背景閒置時會釋放大型清單。</p></details>
     <div class="rc-tools"><button id="clearRecent">清除本次最近瀏覽、編輯與搜尋</button></div></section>`);
   initHealthPanel();
   $('resources').ontoggle = () => updateStudio(state.tab);
@@ -173,15 +184,33 @@ function buildStudioSettings() {
   };
   $('keyRows').append(reset);
   const groups = [...root.querySelectorAll('#appearance,.settings-group,.studio-group > *')];
-  $('settingsQuery').oninput = e => {
-    const q = e.target.value.trim().toLowerCase();
+  const search = $('settingsQuery');
+  const filters = [...$('settingsCategories').children];
+  function filterSettings(category) {
+    const q = search.value.trim().toLowerCase();
+    for (const button of filters) button.setAttribute('aria-pressed',String(button.textContent === category));
     let count = 0;
     for (const group of groups) {
-      group.hidden = !group.textContent.toLowerCase().includes(q);
+      const section = group.dataset.section || (group.id === 'appearance' ? '外觀' : '進階');
+      const included = category === '全部' || category === section || categories[category].includes(section);
+      const tips = [...group.querySelectorAll('[data-tip]')].map(el => el.dataset.tip);
+      group.hidden = !included || ![group.textContent,...tips].join(' ').toLowerCase().includes(q);
       if (!group.hidden) count++;
     }
+    root.querySelector('.studio-group').hidden = !root.querySelector('.studio-group > :not([hidden])');
+    $('settingsEmpty').hidden = !!count;
+    $('settingsCount').textContent = q && count ? count+' 個符合項目' : '';
+    $('content').scrollTop = 0;
     updateStudio(state.tab);
-    $('settingsCount').textContent = q ? count+' 個符合項目' : '';
+  }
+  for (const button of filters) button.onclick = () => {
+    search.value = '';
+    filterSettings(button.textContent);
+  };
+  search.oninput = () => filterSettings('全部');
+  $('settingsEmpty').querySelector('button').onclick = () => {
+    filters[0].click();
+    search.focus();
   };
 }
 
@@ -295,6 +324,12 @@ function setupHome(rows,rank,names) {
   const root = $('view-home'), grid = root.querySelector('.summary-grid');
   const labels = {active:'執行路由',nodes:'伺服器',connections:'連線數',week:'近七天流量'};
   const cards = Object.fromEntries(Object.keys(labels).map((key,i)=>[key,grid.children[i]]));
+  const links = {active:'dashboard', nodes:'servers', connections:'logs', week:'usage'};
+  for (const [id,card] of Object.entries(cards)) {
+    const [tab,label,icon] = consoleTabs.find(item => item[0] === links[id]);
+    card.dataset.card = id;
+    card.insertAdjacentHTML('beforeend', `<button class="metric-link" data-go="${tab}" title="前往${label}" aria-label="前往${label}">${iconSvg([icon],16)}</button>`);
+  }
   const apply = () => {
     for (const id of layoutOrder('homeCards',Object.keys(labels))) {
       cards[id].hidden = !!localStorage['hide.'+id];
@@ -332,7 +367,7 @@ function setupHome(rows,rank,names) {
   };
   const current = total(today), previous = total(yesterday), diff = current-previous;
   const top = [...rank].sort(([,a],[,b])=>b.down+b.up-a.down-a.up).slice(0,3);
-  grid.insertAdjacentHTML('afterend',`<section class="rc-box usage-strip">
+  root.querySelector('.trend-panel').insertAdjacentHTML('beforeend',`<section class="usage-strip">
     <div><b>今日 ${fmtBytes(current)}</b> <small>昨日 ${fmtBytes(previous)} · ${diff===0?'持平':(diff>0?'增加 ':'減少 ')+fmtBytes(Math.abs(diff))}</small></div>
     <div><small>七日用量排行</small> ${top.map(([id,r],i)=>'<span>'+(i+1)+' '+esc(names.get(id)||'已移除')+' · '+fmtBytes(r.up+r.down)+'</span>').join('') || '尚無紀錄'}</div></section>`);
 }
