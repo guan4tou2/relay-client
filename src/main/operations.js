@@ -1,4 +1,5 @@
 const { connectViaChain } = require('../proxy/connect');
+const { rememberProbe, runtimeHealth } = require('./runtime-health');
 const hits = [];
 function hit(conn, route, rule) {
   hits.unshift({ at:Date.now(), dest:conn.host.slice(0,300), exe:conn.exe || '', route, rule,
@@ -34,8 +35,10 @@ async function testChain({config, resolveRoute}, id, connect = connectViaChain) 
   try {
     const socket = await connect(hops, target);
     socket.destroy();
+    rememberProbe(route,{ok:true});
     return { ms:Date.now()-start };
   } catch (err) {
+    rememberProbe(route,{ok:false,reason:require('../proxy/flows').failureCode(err)});
     return { error:/timeout|timed out|逾時/i.test(err.message) ? '連線逾時' : '連線失敗，請檢查上游與目標' };
   }
 }
@@ -60,6 +63,10 @@ function localApps(rows) {
     });
 }
 function register(ipc, deps) {
+  ipc.handle('runtime-health', () => {
+    const defs = deps.config.getRoutes();
+    return runtimeHealth(deps.config,deps).map((row,i)=>({...row,id:defs[i].id}));
+  });
   ipc.handle('port-health', () => ports(deps));
   ipc.handle('test-chain', (_e,id) => testChain(deps,id));
   ipc.handle('live-connections', async () => {

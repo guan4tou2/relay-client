@@ -381,6 +381,7 @@ function reorderServers(orderedIds) {
 
 // 逐一掛在 module.exports 上：.js 裡的 object literal 型別是「可擴充的」，
 // 寫成 module.exports = { ... } 的話 npm run typecheck 抓不到呼叫端拼錯的名字。
+module.exports.getServerTests = () => rawServers().map(({id,lastTest,latency,lastError}) => ({id,lastTest,latency,lastError}));
 module.exports.getServerIds = () => rawServers().map(server => server.id);
 module.exports.getServers = getServers;
 module.exports.getServer = getServer;

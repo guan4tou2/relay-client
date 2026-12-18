@@ -23,9 +23,10 @@ const healthCheck = require('../src/main/config-health').createConfigHealth({
 },async()=>null);
 const handlers = {
   'list-processes':()=>[],
+  'runtime-health':()=>[{id:'r0',defaultRoute:true,lastResult:'failed',source:'connection',reason:'timeout',at:Date.now()}],
   'port-health':()=>routes.map((r,i)=>({id:r.id,port:r.localPort,status:i?'occupied':'running'})),
   'test-chain':()=>({ms:42}),
-  'live-connections':()=>({rows:[{host:'demo.example',port:443,exe:'sample.exe',route:'r0',up:128,down:2048,start:Date.now()-3000}],
+  'live-connections':()=>({rows:[{phase:'connecting',host:'demo.example',port:443,exe:'sample.exe',route:'r0',up:128,down:2048,start:Date.now()-3000}],
     hits:[{dest:'demo.example:443',exe:'sample.exe',route:'r0',rule:2,at:Date.now()}]}),
   'mcp-activity':()=>({enabled:false,clients:0,tools:require('../src/main/mcp-tools').tools.map(t=>t.name),recent:[]}),
   'config-health':()=>healthCheck.scan(),
@@ -372,13 +373,20 @@ async function run() {
   await snap('cards');
   await read("$('srvMode').click(); showTab('diagnostics'); renderDiagnostics()");
   assert(await read("$('portRows').textContent.includes('占用')"));
+  assert(await read("$('portRows').textContent.includes('連線逾時') && $('runtimeSummary').textContent.includes('1 條路由')"));
   await snap('checks');
+  await read('void attemptSplitEngineStart()');
+  for(let i=0;i<50 && !await read("!!document.querySelector('dialog[open]')");i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert(await read("document.querySelector('dialog[open]').textContent.includes('預設代理最近連線失敗')"));
+  await read("document.querySelector('dialog[open] button[value=cancel]').click()");
+  assert.equal(await read("state.splitEngine"),'off');
   await read("state.settings.testTarget={host:'example.org',port:443};renderDiagnostics()");
   await read("document.querySelector('.probe').onclick()");
   assert(await read("$('portRows').textContent.includes('42 ms')"));
   await read("showTab('monitor')");
   await new Promise(resolve=>setTimeout(resolve,150));
   assert(await read("$('flowList').textContent.includes('sample.exe')"));
+  assert(await read("$('flowList').textContent.includes('連線上游中')"));
   await snap('monitor');
   await read("$('flowSearch').value='no-match'; $('flowSearch').dispatchEvent(new Event('input'))");
   assert(await read("!!$('flowAction')"));
@@ -389,6 +397,7 @@ async function run() {
   await read("document.querySelector('[data-create]').click()");
   assert(await read("state.splitDraft.when.dest.value==='demo.example' && state.splitDraft.when.app.value==='sample.exe'"));
   await read("closeSplitSheet();showTab('home'); displayInsights('home')");
+  assert(await read("$('serviceSummary').textContent.includes('最近連線失敗')"));
   await snap('summary');
   if (process.env.RELAY_QA_SHOTS) {
     win.setSize(1280,800);

@@ -70,6 +70,7 @@ class SocksRelay extends EventEmitter {
   }
 
   async _handleClient(clientSocket) {
+    const flow = this.flows.begin(clientSocket);
     this.connections++;
     this._flushStats();
     const gen = this._gen;
@@ -100,6 +101,7 @@ class SocksRelay extends EventEmitter {
 
       const request = await this._readRequest(clientSocket);
       const { host, port } = request;
+      this.flows.connecting(flow,host,port);
       // debug 而非 info：這是逐連線的訊息，畫面上照常看得到，但預設不寫進紀錄檔
       this.emit('log', 'debug', `CONNECT ${host}:${port}`, `from ${clientSocket.remoteAddress}`);
 
@@ -107,7 +109,10 @@ class SocksRelay extends EventEmitter {
         ? await connectViaChain(this.chain, { host, port })
         : await connectViaProxy(this.chain[0], { host, port });
       this.pendingSockets.delete(clientSocket);
-      if (gen !== this._gen) {   // 等上游期間路由被停了：不再轉送
+      if (gen !== this._gen || clientSocket.destroyed) {
+        this.flows.finish(flow,null);
+        if (gen === this._gen) { this.connections--; this._flushStats(); }
+        // 等上游期間路由被停了：不再轉送
         remoteSocket.destroy();
         clientSocket.destroy();
         return;
@@ -128,7 +133,8 @@ class SocksRelay extends EventEmitter {
       this.activeSockets.add(clientSocket);
       this.activeSockets.add(remoteSocket);
 
-      this.flows.track(clientSocket, remoteSocket, host, port);
+      this.flows.track(flow,remoteSocket);
+      this._flushStats();
       noDelay(clientSocket, remoteSocket);
       clientSocket.pipe(remoteSocket);
       remoteSocket.pipe(clientSocket);
@@ -137,6 +143,7 @@ class SocksRelay extends EventEmitter {
       const cleanup = () => {
         if (cleaned) return;
         cleaned = true;
+        this.flows.finish(flow);
         this.connections = Math.max(0, this.connections - 1); // 計數永不為負（防重複遞減顯示 -1）
         this.activeSockets.delete(clientSocket);
         this.activeSockets.delete(remoteSocket);
@@ -152,6 +159,7 @@ class SocksRelay extends EventEmitter {
       remoteSocket.on('error', cleanup);
 
     } catch (err) {
+      this.flows.finish(flow,err);
       this.pendingSockets.delete(clientSocket);
       this.connections = Math.max(0, this.connections - 1); // 計數永不為負（防重複遞減顯示 -1）
       this._flushStats();
@@ -271,6 +279,7 @@ class SocksRelay extends EventEmitter {
 
   _getStats() {
     return {
+      ...this.flows.stats(),
       connections: this.connections,
       bytesUp: this.bytesUp,
       bytesDown: this.bytesDown

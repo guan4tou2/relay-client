@@ -25,21 +25,26 @@ function startMonitor() {
     const rows = (history?data.hits:data.rows).map(x=>{
       const hit = history?x:x.related;
       const app = hit?.exe || x.exe || '未知';
-      const address = history?x.dest:x.host+':'+x.port;
+      const address = history?x.dest:x.host?x.host+':'+x.port:'等待目的地';
       const name = labels.get(x.route) || '未知';
       const match = !hit?'—':(history?'':'可能 · ')+(hit.builtin?'內網':hit.rule?'第 '+hit.rule+' 條':'預設');
-      const traffic = history?new Date(x.at).toLocaleTimeString('zh-TW'):fmtBytes(x.down)+' ↓ / '+fmtBytes(x.up)+' ↑';
+      const traffic = history?new Date(x.at).toLocaleTimeString('zh-TW'):
+        x.phase==='handshake'?'本機握手中':x.phase==='connecting'?'連線上游中':fmtBytes(x.down)+' ↓ / '+fmtBytes(x.up)+' ↑';
       const duration = Math.max(0,Math.floor((Date.now()-(history?x.at:x.start))/1000))+' 秒';
       return {x,app,address,name,match,traffic,duration};
     }).filter(r=>(!route.value||r.x.route===route.value) && (!text||[r.app,r.address,r.name].some(v=>v.toLowerCase().includes(text))));
     page = Math.min(page,Math.max(0,Math.ceil(rows.length/60)-1));
     $('flowPrev').disabled = page===0; $('flowNext').disabled = (page+1)*60>=rows.length;
     $('flowCount').textContent = rows.length+' 筆 · 第 '+(page+1)+' 頁';
-    $('flowNote').textContent = history?'最近 5 分鐘的引擎決策，最多 300 筆。':'顯示已建立的本機代理連線，最多 2,000 筆。可能命中依時間、走向與目的地比對。右鍵複製欄位。';
+    $('flowNote').textContent = history?'最近 5 分鐘的引擎決策，最多 300 筆。':'包含握手、等待上游及已建立的連線，最多 2,000 筆。可能命中依時間、走向與目的地比對。右鍵複製欄位。';
+    if (!history && !masked && !text) {
+      const warning = runtimeWarnings().filter(x=>!route.value || route.value===x.id);
+      if (warning.length) $('flowNote').textContent = warning.map(x=>x.label+' · '+x.message).join('　');
+    }
     const shown = rows.slice(page*60,page*60+60);
-    list.innerHTML = shown.length ? '<table><thead><tr><th>程式</th><th>目的地</th><th>走向</th><th>命中</th><th>'+(history?'時間':'流量')+'</th><th>'+(history?'距今':'持續')+'</th><th>操作</th></tr></thead><tbody>'+
+    list.innerHTML = shown.length ? '<table><thead><tr><th>程式</th><th>目的地</th><th>走向</th><th>命中</th><th>'+(history?'時間':'狀態 / 流量')+'</th><th>'+(history?'距今':'持續')+'</th><th>操作</th></tr></thead><tbody>'+
       shown.map((r,i)=>'<tr>'+[...(masked?['•••','•••','•••','—']:[r.app,r.address,r.name,r.match]),r.traffic,r.duration].map(v=>'<td title="'+esc(v)+'">'+esc(v)+'</td>').join('')+
-        '<td><button data-create="'+i+'" '+(masked?'disabled':'')+'>建立規則</button></td></tr>').join('')+'</tbody></table>' :
+        '<td><button data-create="'+i+'" '+(masked||(!history&&!r.x.host)?'disabled':'')+'>建立規則</button></td></tr>').join('')+'</tbody></table>' :
       '<p>'+(text||route.value?'沒有符合的項目':'目前沒有'+(history?'引擎命中紀錄':'執行中的連線'))+'</p><button id="flowAction">'+(text||route.value?'清除篩選':history?'查看分流規則':'查看路由狀態')+'</button>';
     if ($('flowAction')) $('flowAction').onclick = () => {
       if (text || route.value) { filters(); draw(); } else showTab(history?'split':'diagnostics');
@@ -76,5 +81,5 @@ function startMonitor() {
     }
     if (list.isConnected) setTimeout(poll,1500);
   }
-  filters(); draw(); poll();
+  refreshRuntime(); filters(); draw(); poll();
 }

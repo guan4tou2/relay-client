@@ -683,6 +683,12 @@ async function toggleSplitEngine() {
 
 async function attemptSplitEngineStart() {
   const op = ++engineOp;
+  const health = await refreshRuntime();
+  if (op !== engineOp) return;
+  const failed = health.find(x=>x.defaultRoute && x.lastResult==='failed');
+  if (failed && !await askAction('預設代理最近連線失敗',
+    '<p>'+esc(reasons[failed.reason])+'。啟動分流可能導致其他程式無法上網。建議先到健康檢查測試串鏈。</p>','仍要啟動')) return;
+  if (op !== engineOp) return;
   state.splitEngine = 'starting'; updateSplit(); syncTitlebar();
   let r;
   try { r = await window.api.engineStart(); } catch (e) { r = { ok: false, error: e.message }; }

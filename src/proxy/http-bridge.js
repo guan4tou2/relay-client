@@ -66,6 +66,7 @@ class HttpBridge extends EventEmitter {
   }
 
   async _handleConnect(req, clientSocket, head) {
+    const flow = this.flows.begin(clientSocket);
     this.connections++;
     this._flushStats();
     // 提早掛 error handler：await 上游期間 client 若中斷、或稍後對已關閉 socket 寫入，
@@ -75,6 +76,7 @@ class HttpBridge extends EventEmitter {
     try {
       const [host, portStr] = req.url.split(':');
       const port = parseInt(portStr, 10) || 443;
+      this.flows.connecting(flow,host,port);
       // debug 而非 info：這是逐連線的訊息，畫面上照常看得到，但預設不寫進紀錄檔
       this.emit('log', 'debug', `CONNECT ${host}:${port}`);
 
@@ -82,6 +84,13 @@ class HttpBridge extends EventEmitter {
         ? await connectViaChain(this.chain, { host, port })
         : await connectViaProxy(this.remoteProxy, { host, port });
 
+      if (clientSocket.destroyed) {
+        remoteSocket.destroy();
+        this.flows.finish(flow);
+        this.connections = Math.max(0,this.connections-1);
+        this._flushStats();
+        return;
+      }
       clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
 
       if (head && head.length > 0) {
@@ -101,7 +110,8 @@ class HttpBridge extends EventEmitter {
       this.activeSockets.add(clientSocket);
       this.activeSockets.add(remoteSocket);
 
-      this.flows.track(clientSocket, remoteSocket, host, port);
+      this.flows.track(flow,remoteSocket);
+      this._flushStats();
       noDelay(clientSocket, remoteSocket);
       clientSocket.pipe(remoteSocket);
       remoteSocket.pipe(clientSocket);
@@ -110,6 +120,7 @@ class HttpBridge extends EventEmitter {
       const cleanup = () => {
         if (cleaned) return;
         cleaned = true;
+        this.flows.finish(flow);
         this.connections = Math.max(0, this.connections - 1); // 計數永不為負（防重複遞減顯示 -1）
         this.activeSockets.delete(clientSocket);
         this.activeSockets.delete(remoteSocket);
@@ -124,6 +135,7 @@ class HttpBridge extends EventEmitter {
       remoteSocket.on('error', cleanup);
 
     } catch (err) {
+      this.flows.finish(flow,err);
       this.connections = Math.max(0, this.connections - 1); // 計數永不為負（防重複遞減顯示 -1）
       this._flushStats();
       this.emit('log', 'error', `CONNECT FAILED ${req.url} — ${err.message}`);
@@ -133,6 +145,7 @@ class HttpBridge extends EventEmitter {
   }
 
   async _handleHttp(req, res) {
+    const flow = this.flows.begin(req.socket);
     this.connections++;
     this._flushStats();
 
@@ -146,6 +159,7 @@ class HttpBridge extends EventEmitter {
       const url = new URL(req.url);
       const host = url.hostname;
       const port = parseInt(url.port, 10) || 80;
+      this.flows.connecting(flow,host,port);
       this.emit('log', 'info', `${req.method} ${host}:${port}${url.pathname}`);
 
       let rawReq;
@@ -187,7 +201,8 @@ class HttpBridge extends EventEmitter {
       }
       }
 
-      this.flows.track(req.socket, remoteSocket, host, port);
+      this.flows.track(flow,remoteSocket);
+      this._flushStats();
       remoteSocket.write(rawReq);
       this.bytesUp += Buffer.byteLength(rawReq);
 
@@ -213,6 +228,7 @@ class HttpBridge extends EventEmitter {
       const cleanup = () => {
         if (cleaned) return;
         cleaned = true;
+        this.flows.finish(flow);
         this.connections = Math.max(0, this.connections - 1); // 計數永不為負（防重複遞減顯示 -1）
         this.activeSockets.delete(remoteSocket);
         if (res.socket) this.activeSockets.delete(res.socket);
@@ -226,6 +242,7 @@ class HttpBridge extends EventEmitter {
       remoteSocket.on('error', cleanup);
 
     } catch (err) {
+      this.flows.finish(flow,err);
       this.connections = Math.max(0, this.connections - 1); // 計數永不為負（防重複遞減顯示 -1）
       this._flushStats();
       this.emit('log', 'error', `HTTP FAILED ${req.url} — ${err.message}`);
@@ -236,6 +253,7 @@ class HttpBridge extends EventEmitter {
 
   _getStats() {
     return {
+      ...this.flows.stats(),
       connections: this.connections,
       bytesUp: this.bytesUp,
       bytesDown: this.bytesDown

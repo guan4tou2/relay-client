@@ -13,8 +13,8 @@ const descriptions = {
   get_traffic_stats: 'Read connection counts and bytes for the current run of each active route.',
   list_rules: 'List rule order, condition types and targets. Private values are omitted.',
   simulate_rule: 'Predict the configured path for a domain or IP without connecting to it.',
-  get_diagnostics: 'Summarize inactive routes and kill switch state.',
-  validate_config: 'Check route ports, chains, upstream references and disabled or missing targets.',
+  get_diagnostics: 'Check running routes, pending and established counts, last known upstream outcomes, inactive routes and kill switch state.',
+  validate_config: 'Check configuration only. Use get_diagnostics for observed upstream failures.',
 };
 const tools = Object.entries(descriptions).map(([name, description]) => ({
   name, description,
@@ -54,6 +54,7 @@ async function query(name, args, { config, routes, engine, ks, systemProxy }) {
     case 'get_traffic_stats': return [...active.keys()].map(id => {
       const s = routes.getTraffic(id) || {};
       return { route: ids.get(id), connections: Number(s.connections || 0),
+        pending:Number(s.pending || 0), established:Number(s.established || 0),
         bytesUp: Number(s.bytesUp || 0), bytesDown: Number(s.bytesDown || 0) };
     });
     case 'list_rules': return {
@@ -71,7 +72,7 @@ async function query(name, args, { config, routes, engine, ks, systemProxy }) {
       return { mode: split.mode, builtin: !!hit.builtin, target: target(dest),
         rule: hit.ruleId == null ? null : split.rules.findIndex(r => r.id === hit.ruleId) + 1 };
     }
-    case 'get_diagnostics': return { ...status(), inactiveEnabledRoutes: list.filter(r => r.enabled && !r.running) };
+    case 'get_diagnostics': return { ...status(), routeHealth:require('./runtime-health').runtimeHealth(config,routes), inactiveEnabledRoutes: list.filter(r => r.enabled && !r.running) };
     case 'validate_config': return { issues: inspectConfig(defs, split, config.getServerIds()).issues };
     default: throw new Error('Unknown tool');
   }

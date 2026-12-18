@@ -23,6 +23,24 @@ function fixture() {
 const rpc = (method, params = {}, id = 1) => JSON.stringify({ jsonrpc: '2.0', method, params, id });
 const init = rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
 
+test('MCP separates static validation, pending requests and real upstream outcomes',async()=>{
+  const deps = fixture();
+  const send = session(deps);
+  await send(init);
+  const read = async name=>JSON.parse((await send(rpc('tools/call',{name}))).result.content[0].text);
+  deps.config.getServerTests = ()=>[{id:'secret',latency:-1,lastTest:1,lastError:'secret connection timed out'}];
+  deps.routes.getTraffic = ()=>({connections:1,pending:1,established:0});
+  expect(await read('validate_config')).toEqual({issues:[]});
+  const diagnostics = await read('get_diagnostics');
+  expect(diagnostics.routeHealth[0]).toMatchObject({pending:1,lastResult:'failed',source:'server_test',reason:'timeout'});
+  expect(JSON.stringify(diagnostics)).not.toMatch(/secret|private/);
+  expect((await read('get_traffic_stats'))[0]).toMatchObject({connections:1,pending:1,established:0});
+  deps.routes.getTraffic=()=>({lastAttempt:{at:2,ok:true}});
+  expect((await read('get_diagnostics')).routeHealth[0]).toMatchObject({lastResult:'connected',reason:null});
+  deps.routes.getTraffic=()=>({lastAttempt:{at:3,ok:false,reason:'secret'}});
+  expect((await read('get_diagnostics')).routeHealth[0]).toMatchObject({lastResult:'failed',reason:'connect_failed'});
+});
+
 test('MCP restricts tools, validates arguments and redacts output', async () => {
   const deps = fixture();
   const send = session(deps);
