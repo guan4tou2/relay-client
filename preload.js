@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld('api', {
 
   // Settings
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  getMcpState: () => ipcRenderer.invoke('mcp-state'),
+  setMcpEnabled: enabled => ipcRenderer.invoke('mcp-enable', enabled),
+  getMcpConfig: () => ipcRenderer.invoke('mcp-config'),
   updateSettings: (updates) => ipcRenderer.invoke('update-settings', updates),
 
   // App 資訊 + 開機自動啟動（OS 登入項目）
