@@ -116,8 +116,10 @@ function homeRoutes() {
   const routes = state.routes.slice().sort((a,b) => Number(ses(b.id).status === 'running') - Number(ses(a.id).status === 'running')).slice(0,4);
   return routes.map(r => {
     const status = ses(r.id).status;
+    const last = state.servers.find(s => s.id === r.hops?.[0]);
     const text = {running:'執行中', closing:'停止中', connecting:'啟動中', failing:'啟動失敗'}[status] || (r.enabled === false ? '已停用' : '未啟動');
     return `<button class="home-route" title="${esc(r.label || '未命名路由')}" data-inspect="${esc(r.id)}"><span>${esc(r.label || '未命名路由')}<small>${r.kind === 'http' ? 'HTTP' : 'SOCKS5'} · 127.0.0.1:${esc(String(r.localPort))}</small></span>
+      ${last?.lastTest ? `<small class="last-probe" title="首跳伺服器上次測試 · ${esc(new Date(last.lastTest).toLocaleString('zh-TW'))}">首跳 ${last.latency != null && last.latency >= 0 ? Number(last.latency)+' ms' : '失敗'}</small>` : ''}
       <span class="route-health ${status === 'running' ? 'live' : status === 'failing' ? 'failed' : ''}">${text}</span></button>`;
   }).join('') || '<button class="home-route" data-go="dashboard">建立第一條路由 →</button>';
 }
@@ -138,7 +140,11 @@ async function displayInsights(tab) {
     if (rev !== reportRevision || state.tab !== tab) return;
     report.days = data.days; report.rows = data.rows; report.ready = true;
     checkQuota(report.rows); drawInsights(tab);
-  } catch (e) { $('view-' + tab).textContent = '統計載入失敗 · ' + e.message; }
+  } catch (e) {
+    if (rev !== reportRevision || state.tab !== tab) return;
+    if (tab === 'home') $('checkNow').hidden = false;
+    $('view-' + tab).textContent = '統計載入失敗 · ' + e.message;
+  }
 }
 function drawInsights(tab) {
   const home = tab === 'home';
@@ -163,8 +169,9 @@ function drawInsights(tab) {
     <input type="date" aria-label="結束日" id="reportTo" value="${end}" min="${start}" max="${dateKey(now)}">
     <select id="reportUnit" aria-label="時間單位"><option value="hour">每小時</option><option value="day">每日</option><option value="month">每月</option></select><button id="reportCSV">匯出 CSV</button>`;
   $('view-' + tab).innerHTML = `<div class="rc-heading"><h2>${home ? '系統總覽' : '流量分析'}</h2><div class="rc-tools">${tools}</div></div>
+    ${home ? '<div id="homeStatus"></div>' : ''}
     <div class="summary-grid">${metrics.map(([label,value], i) => `<div class="rc-box"><small>${label}</small><strong data-metric="${i}">${value}</strong></div>`).join('')}</div>
-    <div class="rc-box trend-panel">${chart.html}</div>
+    <div class="rc-box trend-panel">${home ? '<div id="weekChart">' + chart.html + '</div><div id="liveChart" hidden></div>' : chart.html}</div>
     ${home ? `<div class="home-columns">
       <section class="rc-box"><div class="rc-heading"><b>路由狀態</b><button data-go="dashboard">全部路由 →</button></div>
       <div id="homeRoutes">${homeRoutes()}</div></section>
@@ -180,6 +187,7 @@ function drawInsights(tab) {
   bindTrend($('view-' + tab), chart);
   if (home) {
     setupHome(rows,rank,names);
+    setupHomeStatus();
     $('details').onclick = () => showTab('usage');
     $('view-home').onclick = e => {
       const button = e.target.closest('button');

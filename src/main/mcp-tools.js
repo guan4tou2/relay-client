@@ -1,4 +1,5 @@
 ﻿// 僅輸出白名單欄位。用位置代號關聯路由，避免轉交使用者自訂名稱、路徑與目的地。
+const { inspectConfig } = require('./config-health');
 const simulation = {
   host: { type: 'string', minLength: 1, maxLength: 253, description: 'Domain or IP, without scheme or port' },
   exe: { type: 'string', maxLength: 512 },
@@ -13,7 +14,7 @@ const descriptions = {
   list_rules: 'List rule order, condition types and targets. Private values are omitted.',
   simulate_rule: 'Predict the configured path for a domain or IP without connecting to it.',
   get_diagnostics: 'Summarize inactive routes and kill switch state.',
-  validate_config: 'Check duplicate enabled ports, empty chains and missing route references.',
+  validate_config: 'Check route ports, chains, upstream references and disabled or missing targets.',
 };
 const tools = Object.entries(descriptions).map(([name, description]) => ({
   name, description,
@@ -71,22 +72,7 @@ async function query(name, args, { config, routes, engine, ks, systemProxy }) {
         rule: hit.ruleId == null ? null : split.rules.findIndex(r => r.id === hit.ruleId) + 1 };
     }
     case 'get_diagnostics': return { ...status(), inactiveEnabledRoutes: list.filter(r => r.enabled && !r.running) };
-    case 'validate_config': {
-      const ports = new Set();
-      const issues = [];
-      for (const r of list) {
-        if (!r.hops) issues.push({ route: r.route, issue: 'empty_chain' });
-        if (!r.enabled) continue;
-        if (ports.has(r.localPort)) issues.push({ route: r.route, issue: 'duplicate_port' });
-        ports.add(r.localPort);
-      }
-      split.rules.forEach((r, i) => {
-        if (target(r.target) === 'missing') issues.push({ rule: i + 1, issue: 'missing_route' });
-      });
-      if (target(split.defaultTarget) === 'missing') issues.push({ issue: 'missing_default_route' });
-      if (split.mode === 'global' && !ids.has(split.globalTarget)) issues.push({ issue: 'missing_global_route' });
-      return { issues };
-    }
+    case 'validate_config': return { issues: inspectConfig(defs, split, config.getServerIds()).issues };
     default: throw new Error('Unknown tool');
   }
 }

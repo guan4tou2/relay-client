@@ -181,6 +181,7 @@ function openCommands(context = null) {
   const commands = context || [
     ...recentCommands(),
     ...consoleTabs.map(([id,label]) => [label, () => showTab(id)]),
+    ['設定健康檢查與修復', () => openCheckup()],
     ['新增路由', () => openRoute()], ['新增伺服器', () => openSrv()], ['新增規則', () => openSplitSheet()],
   ];
   // Stop building display strings as soon as the visible results are full.

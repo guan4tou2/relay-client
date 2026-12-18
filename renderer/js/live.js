@@ -50,6 +50,7 @@ function sampleRates() {
     }
     s.wasBusy = !!(up || down);
   });
+  if (!document.hidden && state.tab === 'home' && !$('summaryMode')) updateHomeSpeed();
   if (!document.hidden && !$('summaryMode') && selDirty && state.tab === 'dashboard') updateTraffic();
 }
 

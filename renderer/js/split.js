@@ -746,7 +746,7 @@ function persistSplit(patch) {
       return false;
     } finally {
       if (rev === splitRevision) {
-        renderSidebar(); updateOverview();
+        renderSidebar(); updateOverview(); refreshCheckup();
         if (state.tab === 'split') updateSplit();
         if (state.tab === 'settings') refreshSettings();
       }

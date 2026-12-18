@@ -173,6 +173,9 @@ async function autoStartEngineElevated() {
 }
 
 function registerIpc(ipcMain) {
+  const health = require('./config-health').createConfigHealth(config, reloadEngineIfRunning);
+  ipcMain.handle('config-health', () => health.scan());
+  ipcMain.handle('repair-targets', (_event, request) => health.repair(request));
   ipcMain.handle('get-split', () => config.getSplit());
   ipcMain.handle('save-split', async (_e, patch) => {
     const s = config.saveSplit(patch);

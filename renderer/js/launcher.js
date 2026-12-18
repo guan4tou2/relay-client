@@ -234,6 +234,7 @@ function killInstance(id) {
 const KS_MAX_RETRY = 3;
 
 function renderKillswitch() {
+  if (state.tab === 'home') syncHomeStatus();
   const k = state.killswitch, m = $('ksMount'), bar = $('ksBar');
   if (!k || !k.tripped) { m.innerHTML = ''; if (bar) bar.innerHTML = ''; state.ksAlertOpen = false; return; }
 

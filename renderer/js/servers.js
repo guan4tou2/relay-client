@@ -183,6 +183,7 @@ function doDeleteServer(id) {
   window.api.deleteServer(id).then(async () => {
     state.servers = await window.api.getServers();
     state.routes = await window.api.getRoutes();
+    refreshCheckup();
     renderSidebar(); showTab(state.tab);
     flash('已刪除伺服器');
   }).catch(e => flash('刪除伺服器失敗：' + (e && e.message || e), 'var(--red)'));

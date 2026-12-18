@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('api', {
   routeProfileInfo: (id) => ipcRenderer.invoke('route-profile-info', id),
 
   // Per-app 分流（sing-box TUN 引擎）
+  configHealth: () => ipcRenderer.invoke('config-health'),
+  repairTargets: request => ipcRenderer.invoke('repair-targets', request),
   getSplit: () => ipcRenderer.invoke('get-split'),
   saveSplit: (patch) => ipcRenderer.invoke('save-split', patch),
   listProcesses: () => ipcRenderer.invoke('list-processes'),

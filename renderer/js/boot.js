@@ -15,6 +15,7 @@ async function boot() {
   mark('start');
   setTheme(localStorage.getItem('proxy_theme') || '系統');
   mount();
+  $('checkNow').onclick = openCheckup;
   mark('mounted');
 
   // 這些 IPC 彼此不相干，一個一個 await 的話延遲是相加的 —— 原本九個排隊，
@@ -67,7 +68,7 @@ async function boot() {
       if (!instancesChanged) { state.instances = list; renderInstances(); renderSidebar(); }
     }),
     settle(loadCreds(), null).then(() => { if (state.tab === 'creds') renderCreds(); }),
-  ]).then(() => { mark('restLoaded'); void recoverWorkspace(); });
+  ]).then(() => { mark('restLoaded'); void recoverWorkspace(); refreshCheckup(); });
   window.api.getLoginItem().then(v => { state.bootLaunch = !!v; refreshSettings(); }).catch(() => {});
 
   window.api.onLogEntry(entry => {
