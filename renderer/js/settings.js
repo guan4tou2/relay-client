@@ -175,14 +175,14 @@ const swRow = (w, last) => `
   </div>`;
 
 const group = (title, inner, desc) => `
-  <div class="settings-group" style="display:flex;flex-direction:column;gap:8px">
+  <div class="settings-group" data-section="${title}">
     <span style="font-size:11.5px;font-weight:600;color:var(--text3);letter-spacing:.4px;padding-left:4px;white-space:nowrap;display:flex;align-items:center">${title}${desc ? tipIcon(desc) : ''}</span>
     <div style="background:var(--card);border:1px solid var(--sep);border-radius:16px;overflow:hidden">${inner}</div>
   </div>`;
 
 function buildSettings() {
   $('view-settings').innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:18px">
+    <div class="settings-list">
 
       ${group('外觀', `
         <div style="padding:13px 16px;display:flex;align-items:center;gap:14px">
@@ -214,6 +214,7 @@ function buildSettings() {
         ${swRow({ key: 'mcp', label: '啟用唯讀 MCP', desc: '允許持有設定的本機用戶端查詢狀態、流量與規則摘要，並模擬分流。關閉即撤銷授權，重開後需重新複製設定。' }, false)}
         <div style="padding:12px 16px;display:flex;align-items:center;gap:14px">
           <span id="mcpStatus" role="status" style="flex:1;font-size:12px;color:var(--text2)"></span>
+          <select id="mcpFormat" aria-label="MCP 設定格式" disabled><option value="json">JSON</option><option value="toml">Codex · TOML</option></select>
           <button id="mcpCopy" disabled class="hvFill2" title="含本機存取金鑰，僅貼到可信任的 MCP 用戶端" style="height:30px;padding:0 13px;border:1px solid var(--sep);border-radius:8px;background:var(--bg);color:var(--text);font-size:12px;white-space:nowrap">複製 MCP 設定</button>
         </div>`)}
 
@@ -247,7 +248,15 @@ function buildSettings() {
   const mcpSwitch = $('view-settings').querySelector('[data-sw="mcp"]');
   mcpSwitch.onclick = () => updateMcp(!mcpEnabled);
   $('mcpCopy').onclick = async () => {
-    try { await copyText(JSON.stringify(await window.api.getMcpConfig(), null, 2), '已複製 MCP 設定，請妥善保管金鑰'); }
+    try {
+      const config = await window.api.getMcpConfig();
+      const {command,args,env} = config.mcpServers.relayclient;
+      const text = $('mcpFormat').value === 'toml' ? [
+        '[mcp_servers.relayclient]', 'command = ' + JSON.stringify(command), 'args = ' + JSON.stringify(args),
+        '', '[mcp_servers.relayclient.env]', ...Object.entries(env).map(([k,v]) => k + ' = ' + JSON.stringify(v)),
+      ].join('\n') : JSON.stringify(config, null, 2);
+      await copyText(text, '已複製 MCP 設定，請妥善保管金鑰');
+    }
     catch { flash('無法取得 MCP 設定', 'var(--red)'); }
   };
   updateMcp();
@@ -281,6 +290,7 @@ async function updateMcp(enabled = undefined) {
     $('mcpStatus').textContent = '無法確認 MCP 狀態，請重試';
   } finally {
     button.disabled = false;
+    $('mcpFormat').disabled = copy.disabled;
     copy.style.opacity = copy.disabled ? '.45' : '1';
     copy.style.cursor = copy.disabled ? 'default' : 'pointer';
     paintSwitch(button);

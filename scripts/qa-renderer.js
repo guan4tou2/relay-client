@@ -19,6 +19,8 @@ const qaDraft = healthTools.draftStore(profile, require('electron').safeStorage)
 const qaDebug = healthTools.diagnostics(()=>app.getAppMetrics());
 const handlers = {
   'mcp-state': () => ({ enabled: false, failed: false }),
+  'mcp-enable': (_,enabled) => ({ enabled, failed: false }),
+  'mcp-config': () => ({ mcpServers: { relayclient: { command: 'node', args: ['C:\\QA Test\\relay.cjs'], env: { QA: 'demo' } } } }),
   'workspace-draft':(_,value)=>qaDraft.save(value),
   'desktop-health':(_,action)=>action==='startup'?{notices:[],draft:qaDraft.read()}:qaDebug.control(action),
   'get-routes': () => routes,
@@ -292,6 +294,26 @@ async function run() {
   assert(await read("document.querySelector('[data-sw=mcp]')?.getAttribute('aria-checked')==='false' && $('mcpCopy').disabled"));
   for (let i=0; i<50 && !await read("$('setUpdate').hidden"); i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert(await read("$('setUpdate').hidden && $('setVersion').textContent.includes('免安裝版')"));
+  await read("[...$('settingsCategories').children].find(b=>b.textContent==='MCP').click()");
+  assert(await read("$('appearance').hidden && !$('mcpCopy').closest('.settings-group').hidden && $('healthPanel').hidden"));
+  const copied = await read(`(async()=>{
+    const original = copyText;
+    let text;
+    try {
+      copyText = async value => { text = value; };
+      await updateMcp(true);
+      $('mcpFormat').value = 'toml';
+      await $('mcpCopy').onclick();
+      await updateMcp(false);
+      return text;
+    } finally { copyText = original; }
+  })()`);
+  assert.equal(copied, '[mcp_servers.relayclient]\ncommand = "node"\nargs = ["C:\\\\QA Test\\\\relay.cjs"]\n\n[mcp_servers.relayclient.env]\nQA = "demo"');
+  assert(await read("$('mcpCopy').disabled && $('mcpFormat').disabled"));
+  await read("$('settingsQuery').value='no-results-qa'; $('settingsQuery').dispatchEvent(new Event('input'))");
+  assert(await read("!$('settingsEmpty').hidden && !document.querySelector('.settings-group:not([hidden])')"));
+  await read("$('settingsEmpty').querySelector('button').click()");
+  assert(await read("$('settingsEmpty').hidden && !$('appearance').hidden && $('settingsQuery').value===''"));
   await read("$('settingsQuery').value='快捷鍵'; $('settingsQuery').dispatchEvent(new Event('input'))");
   assert(await read("$('appearance').hidden && !$('keyRows').parentElement.hidden"));
   await read("$('settingsQuery').value=''; $('settingsQuery').dispatchEvent(new Event('input'))");
@@ -301,6 +323,10 @@ async function run() {
   assert(await read("!$('logList').childElementCount && !logView && !$('view-servers').childElementCount && !$('spRulesTable').childElementCount"));
   await read("showTab('home'); displayInsights('home')");
   assert(await read("!!$('details')"), await read("$('view-home').textContent.slice(0,120)"));
+  assert(await read("document.querySelectorAll('#view-home .metric-link').length===4 && $('tabseg').querySelector('[aria-selected=true]').dataset.short==='總覽'"));
+  await read("document.querySelector('[data-card=nodes] button').click()");
+  assert.equal(await read('state.tab'), 'servers');
+  await read("showTab('home'); displayInsights('home')");
   assert.deepEqual(await headerGeometry(), initialHeader);
   await read("document.querySelector('#homeRoutes [data-inspect=r1]').click()");
   assert.equal(await read("state.sel"), 'r1');

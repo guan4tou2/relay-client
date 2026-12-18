@@ -41,7 +41,12 @@
 
 ## 唯讀 MCP
 
-在「設定 → MCP 整合」開啟「啟用唯讀 MCP」（預設關閉），按「複製 MCP 設定」。將 JSON 的 `mcpServers.relayclient` 合併到可信任的 MCP 用戶端設定，再重新連線。若用戶端採 TOML，將 `command`、`args` 和 `env` 填到相應欄位。使用期間須保持 RelayClient 執行，可縮到系統匣。Windows 可攜版與 Linux AppImage 另需 PATH 中可用的 Node.js 22 或更新版。
+在「設定 → MCP」開啟「啟用唯讀 MCP」（預設關閉），選擇格式後按「複製 MCP 設定」。
+
+- Codex 選「Codex · TOML」，將複製的區段加入 `~/.codex/config.toml`。若已存在 `[mcp_servers.relayclient]` 和對應的環境變數區段，請取代舊區段，保留其他設定。
+- 使用 JSON 的用戶端可將 `mcpServers.relayclient` 合併到現有設定。
+
+儲存後讓用戶端重新連線。使用期間須保持 RelayClient 執行，可縮到系統匣。Windows 可攜版與 Linux AppImage 另需 PATH 中可用的 Node.js 22 或更新版。
 
 設定含本機存取金鑰，請勿公開或提交到版本庫。關閉開關會中斷連線並撤銷金鑰，下次開啟需重新複製。單純重開程式會沿用原授權。傳輸使用 stdio 與本機 IPC，不開 TCP 監聽埠。
 

@@ -188,8 +188,10 @@ function renderTabs() {
     return;
   }
   $('tabseg').setAttribute('role', 'tablist');
+  $('tabseg').setAttribute('aria-orientation', 'vertical');
+  const compactNames = {split:'分流',servers:'伺服器',usage:'流量',logs:'紀錄',inbox:'通知',archive:'備份',creds:'憑證'};
   $('tabseg').innerHTML = tabs.map(([k, label, icon, key]) =>
-    `<button data-tab="${k}" role="tab" aria-selected="${state.tab === k}" aria-label="${label}" title="${label}${key ? ' (Ctrl+' + key + ')' : ''}">${iconSvg([icon], 17)}<span>${label}</span></button>`).join('');
+    `<button data-tab="${k}" data-short="${compactNames[k] || label}" role="tab" aria-selected="${state.tab === k}" aria-label="${label}" title="${label}${key ? ' (Ctrl+' + key + ')' : ''}">${iconSvg([icon], 17)}<span>${label}</span></button>`).join('');
   for (const [group,...keys] of navGroups) {
     const first = [...$('tabseg').children].find(b=>keys.includes(b.dataset.tab));
     first?.insertAdjacentHTML('beforebegin','<span class="nav-group" aria-hidden="true">'+group+'</span>');

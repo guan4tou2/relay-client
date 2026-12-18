@@ -44,7 +44,7 @@ function usageChart(rows, unit, start, end, scope) {
   const labels = [...new Set(Array.from({length: Math.min(values.length, 7)}, (_,i) =>
     Math.round(i*(values.length-1)/Math.max(1,Math.min(values.length,7)-1))))];
   const short = label => unit === 'day' ? label.slice(5).replace('-', '/') : unit === 'hour' ? (start === end ? label.slice(11) : label.slice(5,13)+'h') : label;
-  const html = `<div class="rc-heading"><b>用量趨勢</b><span class="rc-note trend-key"><b class="rc-on">↓ 下載</b><b style="color:var(--accent)">↑ 上傳</b></span></div>
+  const html = `<div class="rc-heading"><b>${scope === 'home' ? '近七天用量' : '用量趨勢'}</b><span class="rc-note trend-key"><b class="rc-on">↓ 下載</b><b style="color:var(--accent)">↑ 上傳</b></span></div>
     ${!rows.length ? '<div class="usage-empty">所選日期尚無用量資料</div>' :
     `<div class="trend"><div class="trend-scale"><span>${fmtBytes(peak)}</span><span>${fmtBytes(peak/2)}</span><span>0 B</span></div>
     <div class="trend-area" tabindex="0" role="slider" aria-label="時間點，使用左右方向鍵查看用量" aria-valuemin="1" aria-valuemax="${values.length}">
@@ -119,7 +119,7 @@ function homeRoutes() {
     const text = {running:'執行中', closing:'停止中', connecting:'啟動中', failing:'啟動失敗'}[status] || (r.enabled === false ? '已停用' : '未啟動');
     return `<button class="home-route" title="${esc(r.label || '未命名路由')}" data-inspect="${esc(r.id)}"><span>${esc(r.label || '未命名路由')}<small>${r.kind === 'http' ? 'HTTP' : 'SOCKS5'} · 127.0.0.1:${esc(String(r.localPort))}</small></span>
       <span class="route-health ${status === 'running' ? 'live' : status === 'failing' ? 'failed' : ''}">${text}</span></button>`;
-  }).join('') || '<p class="rc-note">目前沒有路由，前往路由頁開始設定。</p>';
+  }).join('') || '<button class="home-route" data-go="dashboard">建立第一條路由 →</button>';
 }
 
 function checkQuota(rows) {
@@ -164,7 +164,7 @@ function drawInsights(tab) {
     <select id="reportUnit" aria-label="時間單位"><option value="hour">每小時</option><option value="day">每日</option><option value="month">每月</option></select><button id="reportCSV">匯出 CSV</button>`;
   $('view-' + tab).innerHTML = `<div class="rc-heading"><h2>${home ? '系統總覽' : '流量分析'}</h2><div class="rc-tools">${tools}</div></div>
     <div class="summary-grid">${metrics.map(([label,value], i) => `<div class="rc-box"><small>${label}</small><strong data-metric="${i}">${value}</strong></div>`).join('')}</div>
-    <div class="rc-box">${chart.html}</div>
+    <div class="rc-box trend-panel">${chart.html}</div>
     ${home ? `<div class="home-columns">
       <section class="rc-box"><div class="rc-heading"><b>路由狀態</b><button data-go="dashboard">全部路由 →</button></div>
       <div id="homeRoutes">${homeRoutes()}</div></section>
