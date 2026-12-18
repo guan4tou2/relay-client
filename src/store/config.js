@@ -235,9 +235,9 @@ function setRoutes(routes) {
 const SPLIT_SCHEMA = 2;
 const MODES = ['rule', 'global', 'direct'];
 
-function getSplit() {
+function getSplit(persistMigration = true) {
   const s = getSettings().split || {};
-  if ((s.schema || 1) < SPLIT_SCHEMA) return migrateSplit(s);
+  if ((s.schema || 1) < SPLIT_SCHEMA) return migrateSplit(s, persistMigration);
   return {
     schema: SPLIT_SCHEMA,
     rules: s.rules || [],
@@ -253,7 +253,7 @@ function getSplit() {
 
 // schema 1 → 2：把「程式規則表」與「網域規則表」合併成一張，順序照舊的 ruleOrder 決定。
 // 無損：舊的每一條都會變成只有單一條件的新規則。遷移後立刻寫回，不會重複遷移。
-function migrateSplit(old) {
+function migrateSplit(old, persistMigration) {
   const app = (old.rules || []).map(r => ({
     id: r.id, name: r.name || r.exe || '未命名規則', on: r.on !== false, target: r.target || 'direct',
     when: { app: { match: r.match === 'path' ? 'path' : 'name', value: r.match === 'path' ? (r.path || '') : (r.exe || '') } },
@@ -269,7 +269,7 @@ function migrateSplit(old) {
     udp: !!old.udp,
     mode: 'rule', globalTarget: null, lanDirect: true,
   };
-  updateSettings({ split: next });
+  if (persistMigration) updateSettings({ split: next });
   return next;
 }
 
@@ -386,6 +386,11 @@ module.exports.validPort = validPort;
 module.exports.getActiveServerId = getActiveServerId;
 module.exports.setActiveServerId = setActiveServerId;
 module.exports.getSettings = getSettings;
+// MCP 授權只屬於本機，不跟著 settings 匯出或匯入。
+let mcpStore;
+const localMcp = () => (mcpStore ??= new Store({ name: 'mcp', clearInvalidConfig: true }));
+module.exports.getMcpKey = () => localMcp().get('key');
+module.exports.setMcpKey = key => localMcp().set('key', key);
 module.exports.updateSettings = updateSettings;
 module.exports.reorderServers = reorderServers;
 module.exports.getRoutes = getRoutes;

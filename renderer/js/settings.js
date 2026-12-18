@@ -210,6 +210,13 @@ function buildSettings() {
 
       ${group('規則庫', '<div id="setRuleSets"></div>', '存在 %APPDATA%\\RelayClient\\rulesets\\，只有按下載時才連網')}
 
+      ${group('MCP 整合', `
+        ${swRow({ key: 'mcp', label: '啟用唯讀 MCP', desc: '允許持有設定的本機用戶端查詢狀態、流量與規則摘要，並模擬分流。關閉即撤銷授權，重開後需重新複製設定。' }, false)}
+        <div style="padding:12px 16px;display:flex;align-items:center;gap:14px">
+          <span id="mcpStatus" role="status" style="flex:1;font-size:12px;color:var(--text2)"></span>
+          <button id="mcpCopy" disabled class="hvFill2" title="含本機存取金鑰，僅貼到可信任的 MCP 用戶端" style="height:30px;padding:0 13px;border:1px solid var(--sep);border-radius:8px;background:var(--bg);color:var(--text);font-size:12px;white-space:nowrap">複製 MCP 設定</button>
+        </div>`)}
+
       ${group('資料', `
         <div style="padding:13px 16px;display:flex;align-items:center;gap:14px">
           <div style="flex:1;min-width:0">${rowTitle('匯入 / 匯出設定', '備份伺服器與路由；匯出時可選擇是否包含密碼')}</div>
@@ -237,6 +244,13 @@ function buildSettings() {
     </div>`;
 
   $('view-settings').querySelectorAll('[data-sw]').forEach(b => b.onclick = () => toggleSwitch(b.dataset.sw));
+  const mcpSwitch = $('view-settings').querySelector('[data-sw="mcp"]');
+  mcpSwitch.onclick = () => updateMcp(!mcpEnabled);
+  $('mcpCopy').onclick = async () => {
+    try { await copyText(JSON.stringify(await window.api.getMcpConfig(), null, 2), '已複製 MCP 設定，請妥善保管金鑰'); }
+    catch { flash('無法取得 MCP 設定', 'var(--red)'); }
+  };
+  updateMcp();
   $('setTestHost').addEventListener('input', updateTestTarget);
   $('setTestPort').addEventListener('input', updateTestTarget);
   $('setExport').onclick = exportData;
@@ -251,6 +265,26 @@ function buildSettings() {
     $('setUpdate').hidden = !!i.portable;
     if (i.update && previousUpdate === state.update) { state.update = i.update; refreshUpdateBtn(); }
   }).catch(() => {});
+}
+
+let mcpEnabled = false;
+async function updateMcp(enabled = undefined) {
+  const button = $('view-settings').querySelector('[data-sw="mcp"]');
+  const copy = $('mcpCopy');
+  button.disabled = copy.disabled = true;
+  try {
+    const s = enabled === undefined ? await window.api.getMcpState() : await window.api.setMcpEnabled(enabled);
+    mcpEnabled = s.enabled || s.failed;
+    $('mcpStatus').textContent = s.failed ? '啟動失敗，請關閉後重新啟用' : s.enabled ? '已啟用 · 本機 stdio，設定含存取金鑰' : '已關閉';
+    copy.disabled = !s.enabled;
+  } catch {
+    $('mcpStatus').textContent = '無法確認 MCP 狀態，請重試';
+  } finally {
+    button.disabled = false;
+    copy.style.opacity = copy.disabled ? '.45' : '1';
+    copy.style.cursor = copy.disabled ? 'default' : 'pointer';
+    paintSwitch(button);
+  }
 }
 
 let testTargetTimer = null;
@@ -300,6 +334,7 @@ function toggleSwitch(key) {
 // 逐連線的 CONNECT 現在是 debug，這個開關才真的有東西可以關。
 function hideDebug() { return localStorage.getItem('sw_nodebug') === '1'; }
 function swOn(key) {
+  if (key === 'mcp') return mcpEnabled;
   if (key === 'tray') return state.settings.minimizeToTray !== false;
   if (key === 'bootLaunch') return !!state.bootLaunch;
   if (key === 'autostart') return state.settings.autoStartRoutes !== false;
@@ -316,16 +351,17 @@ function refreshSettings() {
   if (!$('setTestHost')) return;
   $('setTestHost').value = state.settings.testTarget?.host || '';
   $('setTestPort').value = state.settings.testTarget?.port || '';
-  $('view-settings').querySelectorAll('[data-sw]').forEach(b => {
-    const on = swOn(b.dataset.sw);
-    b.style.background = on ? 'var(--accent)' : 'var(--fill)';
-    b.firstElementChild.style.left = on ? '21px' : '3px';
-    b.setAttribute('aria-checked', on ? 'true' : 'false'); // 無障礙：反映開關狀態
-  });
+  $('view-settings').querySelectorAll('[data-sw]').forEach(paintSwitch);
   renderThemeSeg();
   const ksRow = $('ksAutoRow'); if (ksRow) ksRow.style.display = state.settings.killSwitch ? 'block' : 'none';
   renderKsScope();
   renderRuleSets();
+}
+function paintSwitch(b) {
+    const on = swOn(b.dataset.sw);
+    b.style.background = on ? 'var(--accent)' : 'var(--fill)';
+    b.firstElementChild.style.left = on ? '21px' : '3px';
+    b.setAttribute('aria-checked', on ? 'true' : 'false'); // 無障礙：反映開關狀態
 }
 
 // 存失敗要講，並把畫面拉回主行程那邊的真實值：斷線保護這類開關，

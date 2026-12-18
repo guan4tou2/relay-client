@@ -14,6 +14,8 @@ const win = require('./window');
 const launcher = require('./launcher');
 
 let routeManager = null;
+const traffic = new Map();
+module.exports.getTraffic = id => traffic.get(id);
 const getRouteManager = () => routeManager;
 // 正在跑的路由（系統代理、系統匣都依它判斷）
 const runningRoutes = () => (routeManager ? routeManager.status().filter(r => r.running) : []);
@@ -79,6 +81,7 @@ function createRouteManager() {
 const pendingStats = new Map();
 let statsFlush;
 function queueStats(routeId, stats) {
+  traffic.set(routeId, stats);
   pendingStats.set(routeId, { routeId, ...stats });
   if (statsFlush) return;
   statsFlush = setTimeout(() => {
@@ -96,8 +99,8 @@ function setupRouteManager() {
   routeManager.on('log', (routeId, level, msg, detail) => addLog(level, `route:${routeId}`, msg, detail));
   routeManager.on('error', (routeId, err) => addLog('error', `route:${routeId}`, err.message));
   routeManager.on('stats', queueStats);
-  routeManager.on('started', () => sendRouteStatus());
-  routeManager.on('stopped', id => { pendingStats.delete(id); sendRouteStatus(); });
+  routeManager.on('started', id => { traffic.delete(id); sendRouteStatus(); });
+  routeManager.on('stopped', id => { traffic.delete(id); pendingStats.delete(id); sendRouteStatus(); });
 }
 
 // 結束 app 時：先把路由都停掉（socket 收乾淨），再收掉中繼行程

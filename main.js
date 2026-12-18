@@ -36,6 +36,8 @@ const ks = require('./src/main/killswitch');
 const rulesets = require('./src/main/rulesets');
 const autostart = require('./src/main/autostart');
 const updater = require('./src/main/updater');
+const mcp = require('./src/main/mcp').createMcp(app, { config, routes, engine: engineMod, ks, systemProxy });
+mcp.registerIpc(ipcMain);
 
 // 全域例外攔截：任何未捕捉錯誤都寫進 crash log（不要讓 app 直接死）。
 let health;
@@ -191,6 +193,7 @@ app.whenReady().then(async () => {
   catch (e) { addLog('warn', 'system', '流量統計無法啟用', e.message); }
   health = require('./src/main/health').startHealth(require('electron'),state,win,usage,log,config);
   state.health = health;
+  mcp.start().catch(() => addLog('warn', 'system', '唯讀 MCP 啟動失敗，請到設定重新啟用'));
   win.createWindow();
   mainMark('window');
   win.repairTray();
@@ -243,6 +246,7 @@ app.on('before-quit', (e) => {
   usage.flush();
   log.flushLog();                                         // 批次寫入：結束前把還沒落地的行寫完
   state.quitting = true;
+  mcp.shutdown();
   const force = setTimeout(() => app.exit(1), 8000);
   ks.resetKillSwitch();                                  // 重試計時器在清理途中觸發會重新拉起 sing-box
   (async () => {
