@@ -75,6 +75,14 @@ class RouteManager extends EventEmitter {
 
   isRunning(routeId) { return this.running.has(routeId); }
 
+  connections() {
+    const rows = [];
+    for (const [route, {relay}] of this.running) {
+      for (const item of relay.flows.list(2000 - rows.length)) rows.push({ ...item, route });
+    }
+    return rows;
+  }
+
   status() {
     return [...this.running.values()].map(({ relay, route }) => ({
       id: route.id, localPort: route.localPort, kind: route.kind, hops: route.hops.length,

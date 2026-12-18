@@ -55,7 +55,7 @@ function mount() {
 
     <div style="flex:1;display:flex;overflow:hidden;position:relative">
       <nav id="rail" aria-label="主選單">
-        <button id="collapseRail" title="收合或展開導覽" aria-label="收合或展開導覽"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>工作區</span></button>
+        <button id="collapseRail" title="收合或展開導覽" aria-label="收合或展開導覽"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>收合導覽</span></button>
         <div id="tabseg"></div>
       </nav>
       <div id="sidebar" style="width:264px;flex-shrink:0;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--sep)">
@@ -70,6 +70,8 @@ function mount() {
 
       <div id="resizeList" role="separator" aria-label="路由清單寬度" aria-orientation="vertical" tabindex="0"></div>
       <div id="content" style="flex:1;overflow-y:auto;padding:18px 22px 24px;min-width:0">
+        <div id="view-monitor" class="ops" hidden></div>
+        <div id="view-diagnostics" class="ops" hidden></div>
         <div id="view-home" hidden></div>
         <div id="view-usage" hidden></div>
         <div id="view-archive" hidden></div>
@@ -189,7 +191,7 @@ function renderTabs() {
   }
   $('tabseg').setAttribute('role', 'tablist');
   $('tabseg').setAttribute('aria-orientation', 'vertical');
-  const compactNames = {split:'分流',servers:'伺服器',usage:'流量',logs:'紀錄',inbox:'通知',archive:'備份',creds:'憑證'};
+  const compactNames = {monitor:'連線',diagnostics:'檢查',split:'分流',servers:'伺服器',usage:'流量',logs:'紀錄',inbox:'通知',archive:'備份',creds:'憑證'};
   $('tabseg').innerHTML = tabs.map(([k, label, icon, key]) =>
     `<button data-tab="${k}" data-short="${compactNames[k] || label}" role="tab" aria-selected="${state.tab === k}" aria-label="${label}" title="${label}${key ? ' (Ctrl+' + key + ')' : ''}">${iconSvg([icon], 17)}<span>${label}</span></button>`).join('');
   for (const [group,...keys] of navGroups) {
@@ -203,6 +205,7 @@ function renderTabs() {
 function syncTitlebar() {
   updateOverview();
   renderTabs();
+  updateBadges();
   syncAddButton();
   if (state.tab === 'split') { syncSplitTitlebar(); return; }
   const runIds = runningRouteIds(), actIds = activeRouteIds();
@@ -278,6 +281,11 @@ function showTab(tab) {
     buildPreferences(); buildStudioSettings();
   }
   state.tab = tab; updateStudio(tab);
+  for (const name of ['monitor','diagnostics']) $('view-'+name).hidden = name !== tab;
+  if (tab === 'diagnostics') renderDiagnostics();
+  if (tab === 'monitor') startMonitor();
+  else $('view-monitor').replaceChildren();
+  if (tab === 'settings') refreshActivity();
   $('checkNow').hidden = false;
   if (tab === 'home') refreshCheckup();
   scheduleInsights();

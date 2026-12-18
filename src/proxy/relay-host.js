@@ -32,11 +32,12 @@ function attach(port) {
     const { id, op, args = [] } = msg;
     try {
       let result;
-      if (op === 'start') result = await rm.start(args[0]);
+      if (op === 'connections') result = rm.connections();
+      else if (op === 'start') result = await rm.start(args[0]);
       else if (op === 'stop') result = await rm.stop(args[0]);
       else if (op === 'stopAll') result = await rm.stopAll();
       else throw new Error(`unknown op: ${op}`);
-      snapshot();
+      if (op !== 'connections') snapshot();
       post({ type: 'reply', id, ok: true, result });
     } catch (err) {
       snapshot();

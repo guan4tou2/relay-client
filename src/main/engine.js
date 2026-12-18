@@ -34,6 +34,9 @@ function recordHit(conn) {
   if (info && (info.kind === 'self' || info.kind === 'dns')) return;
   const split = config.getSplit();
   const rule = info && info.kind === 'rule' ? split.rules.find(r => r.id === info.id) : null;
+  require('./operations').hit(conn, info?.kind === 'lan' ? 'direct' : info?.target ||
+    (split.mode === 'global' ? split.globalTarget : split.mode === 'direct' ? 'direct' : split.defaultTarget),
+    rule ? split.rules.indexOf(rule)+1 : 0);
   addLog('info', 'split', `連線 ${conn.host}`, null, {
     matched: !!info,
     ruleId: rule ? rule.id : null,

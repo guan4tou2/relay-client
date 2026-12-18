@@ -8,6 +8,9 @@ function setupHomeStatus() {
     <button id="homeGuard" data-go="split"></button>
     <span class="home-speed"><span id="homeDown"></span><span id="homeUp"></span></span>`;
   $('healthSummary').onclick = openCheckup;
+  $('homeStatus').insertAdjacentHTML('beforebegin','<button id="serviceSummary"></button>');
+  $('serviceSummary').onclick = () => showTab('diagnostics');
+  serviceSummary();
   $('checkNow').hidden = true;
   $('weekChart').querySelector('.rc-heading b')?.remove();
   const header = $('weekChart').querySelector('.rc-heading');
@@ -67,6 +70,7 @@ function syncHomeStatus() {
   const n = checkReport?.issues.length;
   summary.dataset.warn = n == null ? 'unknown' : String(!!n);
   summary.textContent = n == null ? '檢查設定 →' : n ? `⚠ ${n} 項設定待處理 →` : '✓ 設定健康檢查通過';
+  serviceSummary();
   const guard = $('homeGuard');
   const tripped = state.killswitch?.tripped;
   guard.dataset.warn = String(!!tripped);
@@ -91,6 +95,7 @@ async function refreshCheckup() {
       $('checkNow').textContent = n ? '健康檢查 · '+n : '健康檢查';
       $('checkNow').dataset.warn = String(!!n);
       syncHomeStatus();
+      updateBadges();
     }
   }
 }
@@ -127,7 +132,7 @@ async function openCheckup() {
   document.body.append(dialog);
   const body = $('checkBody'), footer = $('checkButtons'), close = $('checkClose');
   let report, busy = false;
-  dialog.onclose = () => dialog.remove();
+  dialog.onclose = () => { dialog.remove(); if (state.tab==='diagnostics') renderDiagnostics(); };
   dialog.oncancel = e => { if (busy) e.preventDefault(); };
   close.onclick = () => dialog.close();
   dialog.showModal();

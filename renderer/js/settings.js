@@ -216,6 +216,12 @@ function buildSettings() {
           <span id="mcpStatus" role="status" style="flex:1;font-size:12px;color:var(--text2)"></span>
           <select id="mcpFormat" aria-label="MCP 設定格式" disabled><option value="json">JSON</option><option value="toml">Codex · TOML</option></select>
           <button id="mcpCopy" disabled class="hvFill2" title="含本機存取金鑰，僅貼到可信任的 MCP 用戶端" style="height:30px;padding:0 13px;border:1px solid var(--sep);border-radius:8px;background:var(--bg);color:var(--text);font-size:12px;white-space:nowrap">複製 MCP 設定</button>
+        </div>
+        <div id="activity" class="ops">
+          <div id="activityStatus"></div>
+          <div class="rc-tools"><button id="pingMcp">測試連線</button><button id="rotateMcp">重新產生金鑰</button><output id="pingResult"></output></div>
+          <details><summary>查看唯讀工具</summary><div id="toolNames"></div></details>
+          <details><summary>近期呼叫 · 最多 30 筆</summary><div id="toolCalls"></div></details>
         </div>`)}
 
       ${group('資料', `
@@ -259,6 +265,7 @@ function buildSettings() {
     }
     catch { flash('無法取得 MCP 設定', 'var(--red)'); }
   };
+  bindActivity();
   updateMcp();
   $('setTestHost').addEventListener('input', updateTestTarget);
   $('setTestPort').addEventListener('input', updateTestTarget);
@@ -294,6 +301,7 @@ async function updateMcp(enabled = undefined) {
     copy.style.opacity = copy.disabled ? '.45' : '1';
     copy.style.cursor = copy.disabled ? 'default' : 'pointer';
     paintSwitch(button);
+    refreshActivity();
   }
 }
 

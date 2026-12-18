@@ -155,6 +155,11 @@ class RemoteRouteManager extends EventEmitter {
     return this._call('stop', routeId);
   }
 
+  async connections() {
+    if (!this._local && !this._child) return [];
+    return this._call('connections');
+  }
+
   async stopAll() {
     this._defs.clear();
     if (this._local) return this._local.stopAll();

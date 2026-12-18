@@ -830,12 +830,12 @@ function setDraftWhen(patch) {
   const d = state.splitDraft;
   state.splitDraft = { ...d, when: { ...d.when, ...patch }, error: '' };
 }
-function openSplitSheet(id) {
+function openSplitSheet(id, seed = null) {
   const r = id ? state.splitRules.find(x => x.id === id) : null;
   if (!closeAllSheets()) return;
   state.splitSheet = true; state.splitEditing = id || null; closeMenu();
-  const w = r ? JSON.parse(JSON.stringify(rWhen(r))) : {};
-  state.splitDraft = { name: r ? (r.name || '') : '', when: w, target: r ? r.target : (state.routes[0] ? state.routes[0].id : 'direct'), error: '' };
+  const w = r ? JSON.parse(JSON.stringify(rWhen(r))) : seed?.when || {};
+  state.splitDraft = { name: r ? (r.name || '') : '', when: w, target: r ? r.target : seed?.target || (state.routes[0] ? state.routes[0].id : 'direct'), error: '' };
   state.splitOpenConds = { app: !!w.app, dest: !!w.dest || !r, port: !!w.port, net: !!w.network };
   renderSplitSheet();
   trackDraft('spSheetSave');

@@ -45,7 +45,7 @@ function renderServers() {
       <button class="hvFill" data-scopy="${esc(addr)}" title="點擊複製位址 ${esc(addr)}" style="flex:1.9 1 0;min-width:150px;max-width:260px;font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-size:12.5px;color:var(--text2);padding:4px 10px 4px 0;border:none;border-radius:6px;background:transparent;text-align:left;cursor:pointer;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(addr)}</button>
       <span style="width:58px;flex-shrink:0"><span${s.tlsInsecure && sProto(s) === 'https' ? ' data-tip="不驗證代理的憑證：帳號密碼可能被攔截。可在編輯伺服器時關閉「略過憑證驗證」" aria-label="HTTPS，不驗證憑證"' : ''} style="font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:2px 6px;border-radius:5px;background:var(--fill2);color:${s.tlsInsecure && sProto(s) === 'https' ? 'var(--amber)' : 'var(--text2)'};${s.tlsInsecure && sProto(s) === 'https' ? 'box-shadow:inset 0 0 0 1px var(--amber);' : ''}white-space:nowrap">${PROTO[sProto(s)].label}</span></span>
       <span style="width:66px;flex-shrink:0;padding-right:8px;box-sizing:border-box;color:var(--text2);display:flex;align-items:center;gap:5px;white-space:nowrap">${authIcon}${sUser(s) ? '已設定' : '無'}</span>
-      <span style="flex:1 1 0;min-width:104px;padding-right:12px;box-sizing:border-box;font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;color:${testColor(lat)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis"${lat < 0 && s.lastError ? ` data-tip="${esc(s.lastError)}"` : ''}>${esc(tText)}<small class="rc-sub">${s.lastTest ? esc(new Date(s.lastTest).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })) : '尚無紀錄'}</small></span>
+      <span style="flex:1 1 0;min-width:104px;padding-right:12px;box-sizing:border-box;font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;color:${testColor(lat)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis"${lat < 0 && s.lastError ? ` data-tip="${esc(s.lastError)}"` : ''}>${esc(tText)}${sampleGraph(s)}<small class="rc-sub">${s.lastTest ? esc(new Date(s.lastTest).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })) : '尚無紀錄'}</small></span>
       <span style="width:90px;flex-shrink:0;display:flex;justify-content:flex-end;gap:6px">
         <button class="hvAcc" data-stest="${esc(s.id)}" title="${testingServers.has(s.id) ? '測試中…' : '測試連線'}" aria-label="${testingServers.has(s.id) ? '測試中' : '測試連線'}" ${testingServers.has(s.id) ? 'disabled aria-busy="true"' : ''} style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:${testingServers.has(s.id) ? 'progress' : 'pointer'};opacity:${testingServers.has(s.id) ? '.5' : '1'};display:flex;align-items:center;justify-content:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"></path></svg></button>
         <button class="hvAcc" data-sedit="${esc(s.id)}" title="編輯" aria-label="編輯" style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L20 8l-4-4L4 16v4z"></path></svg></button>
@@ -61,6 +61,7 @@ function renderServers() {
         <input type="search" id="srvSearch" aria-label="搜尋伺服器" value="${esc(serverView.q)}" placeholder="搜尋名稱、位址或備註">
         <select id="srvGroup" aria-label="群組"><option value="">全部群組</option>${groups.map(g => `<option ${serverView.group === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
         <select id="srvSort" aria-label="排序">${['原順序','名稱','延遲','狀態'].map(g => `<option ${serverView.sort === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+        <button id="srvMode" aria-pressed="${localStorage.serverCards === '1'}">${localStorage.serverCards === '1' ? '切換表格' : '切換卡片'}</button>
         <button id="srvStars" aria-pressed="${serverView.stars}">${serverView.stars ? '★' : '☆'} 收藏</button>
         <button id="srvBatch" ${!list.length || serverView.busy ? 'disabled' : ''}>${serverView.busy ? '測試中…' : '測試清單 (' + list.length + ')'}</button>
       </div>
@@ -69,7 +70,7 @@ function renderServers() {
       ${pageCount > 1 ? `<div class="rc-tools"><button id="srvPrev" ${!first ? 'disabled' : ''}>上一頁</button>
       ${serverView.page + 1} / ${pageCount}<button id="srvNext" ${serverView.page + 1 >= pageCount ? 'disabled' : ''}>下一頁</button></div>` : ''}</div><div class="rc-tools" id="groupTargets"></div>
       <!-- 新增鈕就是標題列那顆（TAB_ADD），頁內不再放第二顆 -->
-      <div style="background:var(--card);border:1px solid var(--sep);border-radius:16px;overflow-x:auto">
+      <div id="serverGrid" class="${localStorage.serverCards === '1' ? 'cards' : ''}" style="background:var(--card);border:1px solid var(--sep);border-radius:16px;overflow-x:auto">
         <div style="display:flex;align-items:center;padding:9px 16px;border-bottom:1px solid var(--sep);font-size:11px;color:var(--text3);font-weight:600;letter-spacing:.3px;min-width:${SRV_MINW}px">
           <span style="width:51px;flex:none"></span><span style="flex:1 1 0;min-width:84px;max-width:220px;padding-right:10px;box-sizing:border-box;white-space:nowrap">名稱</span><span style="flex:1.9 1 0;min-width:150px;max-width:260px;padding-right:10px;box-sizing:border-box;white-space:nowrap">位址</span><span style="width:58px;flex-shrink:0;white-space:nowrap">協定</span><span style="width:66px;flex-shrink:0;white-space:nowrap">認證</span><span style="flex:1 1 0;min-width:104px;padding-right:12px;box-sizing:border-box;white-space:nowrap">測試結果</span><span style="width:90px;flex-shrink:0"></span>
         </div>
@@ -78,6 +79,15 @@ function renderServers() {
       </div>
     </div>`;
 
+  $('srvMode').onclick = () => {
+    localStorage.serverCards = localStorage.serverCards === '1' ? '0' : '1';
+    renderServers();
+  };
+  if (state.servers.length && !list.length) {
+    $('serverGrid').insertAdjacentHTML('beforeend','<button id="resetServers">找不到符合的伺服器 · 清除篩選</button>');
+    $('resetServers').onclick = () => { Object.assign(serverView,{q:'',group:'',stars:false,page:0}); renderServers(); };
+  }
+  updateBadges();
   bindServerBulk(list, groups);
   if ($('srvPrev')) $('srvPrev').onclick = () => { serverView.page--; renderServers(); };
   if ($('srvNext')) $('srvNext').onclick = () => { serverView.page++; renderServers(); };
