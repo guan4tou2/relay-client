@@ -134,7 +134,7 @@ async function runServerBatch(list) {
   }
   try {
     await Promise.all(Array.from({ length: Math.min(4, count) }, worker));
-    state.servers = await window.api.getServers();
+    state.servers = await window.api.getServers(); scheduleRuntime();
     flash(`測試完成 · 成功 ${passed} · 失敗 ${count - passed}`);
   } catch (e) { flash('無法更新測試結果 · ' + e.message, 'var(--red)'); }
   finally {
@@ -155,7 +155,7 @@ async function testServerRow(id) {
   try { r = await window.api.testServer(id, state.settings.testTarget || undefined); }
   catch (e) { r = { success: false, error: e && e.message }; }
   testingServers.delete(id);
-  try { state.servers = await window.api.getServers(); } catch (e) {}
+  try { state.servers = await window.api.getServers(); scheduleRuntime(); } catch (e) {}
   if (state.tab === 'servers') renderServers();
   if (state.tab === 'dashboard') updateChain();
   if (r && r.success) flash((s.name || s.host) + ' 測試成功 · ' + r.latency + 'ms');
@@ -191,7 +191,7 @@ function deleteServerRow(id) {
 
 function doDeleteServer(id) {
   window.api.deleteServer(id).then(async () => {
-    state.servers = await window.api.getServers();
+    state.servers = await window.api.getServers(); scheduleRuntime();
     state.routes = await window.api.getRoutes();
     refreshCheckup();
     renderSidebar(); showTab(state.tab);
@@ -381,7 +381,7 @@ async function saveSrvSheet() {
   try {
     if (state.srvEditing) { await window.api.updateServer(state.srvEditing, data); id = state.srvEditing; }
     else { const srv = await window.api.addServer(data); id = srv.id; }
-    state.servers = await window.api.getServers();
+    state.servers = await window.api.getServers(); scheduleRuntime();
   } catch (e) {
     state.srvBusy = false; setSheetBusy('ssSave', '儲存並測試', false);
     flash('儲存伺服器失敗：' + (e && e.message || e), 'var(--red)');
@@ -401,7 +401,7 @@ async function saveSrvSheet() {
   if (state.tab === 'dashboard' || state.tab === 'servers') showTab(state.tab);
   flash('伺服器已儲存');
   window.api.testServer(id, state.settings.testTarget || undefined).then(async () => {
-    state.servers = await window.api.getServers();
+    state.servers = await window.api.getServers(); scheduleRuntime();
     if (state.tab === 'servers') renderServers();
     if (state.tab === 'dashboard') updateChain();
   }).catch(() => {});

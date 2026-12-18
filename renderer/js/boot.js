@@ -85,6 +85,10 @@ async function boot() {
   window.api.onRouteStats(stats => {
     if (!stats || !stats.routeId) return;
     const s = state.sessions[stats.routeId];
+    if (s && stats.lastAttempt?.at && s.lastOutcome !== stats.lastAttempt.ok) {
+      s.lastOutcome = stats.lastAttempt.ok;
+      scheduleRuntime();
+    }
     if (!s) return;
     if (typeof stats.connections === 'number' && s.conns !== stats.connections) {
       s.conns = Math.max(0, stats.connections);

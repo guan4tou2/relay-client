@@ -84,16 +84,53 @@ describe('RemoteRouteManager — 中繼跑在獨立行程', () => {
     rm.dispose();
   });
 
+  test.each(['socks5','http'])('pending %s upstream appears before handshake and clears after failure', async kind=>{
+    const rm = mkRm({spawn:spawnNode});
+    const port = await freePort();
+    const slow = net.createServer();
+    const slowPort = await listen(slow);
+    let upstream,client;
+    const stats = [];
+    rm.on('stats', (_,s)=>stats.push(s));
+    try {
+      await rm.start({id:'slow',kind,localPort:port,hops:[{type:'socks5',host:'127.0.0.1',port:slowPort}]});
+      const waiting = new Promise(resolve=>slow.once('connection',s=>s.once('data',()=>resolve(s))));
+      client = net.connect(port,'127.0.0.1');
+      client.on('error',()=>{});
+      if(kind==='socks5') {
+        client.write(Buffer.from([5,1,0]));
+        await new Promise(resolve=>client.once('data',resolve));
+        client.write(Buffer.concat([Buffer.from([5,1,0,3,11]),Buffer.from('example.org'),Buffer.from([1,187])]));
+      } else client.write('CONNECT example.org:443 HTTP/1.1\r\nHost: example.org\r\n\r\n');
+      upstream = await waiting;
+      const rows = await rm.connections();
+      expect(stats.at(-1).connections).toBe(1);
+      expect(rows).toMatchObject([{phase:'connecting',route:'slow',host:'example.org',port:443,up:0,down:0}]);
+      const done = new Promise(resolve=>rm.on('stats',(_,s)=>{if(!s.connections)resolve(s);}));
+      upstream.destroy();
+      expect(await done).toMatchObject({pending:0,established:0,lastAttempt:{ok:false}});
+      expect(await rm.connections()).toEqual([]);
+    } finally {
+      upstream?.destroy(); client?.destroy(); slow.close(); rm.dispose();
+    }
+  });
+
   test('live snapshot from relay worker only contains active sockets',async()=>{
     const rm = mkRm({spawn:spawnNode});
     const port = await freePort();
+    const stats = [];
+    rm.on('stats',(_,s)=>stats.push(s));
     let client;
     try {
       await rm.start({ id:'live',localPort:port,kind:'socks5',hops:[{type:'socks5',host:'127.0.0.1',port:upPort}] });
       client = (await SocksClient.createConnection({proxy:{host:'127.0.0.1',port,type:5},command:'connect',
         destination:{host:'localhost',port:destPort},timeout:8000})).socket;
       const rows = await rm.connections();
-      expect(rows).toEqual([expect.objectContaining({host:'localhost',port:destPort,route:'live',start:expect.any(Number)})]);
+      expect(rows).toEqual([expect.objectContaining({host:'localhost',port:destPort,route:'live',phase:'established',start:expect.any(Number)})]);
+      const closed = new Promise(resolve=>rm.on('stats',(_,s)=>{if(!s.connections)resolve(s);}));
+      client.destroy();
+      expect(await closed).toMatchObject({pending:0,established:0,connections:0});
+      for(const s of stats) expect(s.pending+s.established).toBe(s.connections);
       await rm.stopAll();
       expect(await rm.connections()).toEqual([]);
     } finally { client?.destroy(); rm.dispose(); }

@@ -83,7 +83,7 @@ async function refreshCheckup() {
   const seq = ++checkSequence;
   try {
     await splitQueue;
-    const report = await window.api.configHealth();
+    const [report] = await Promise.all([window.api.configHealth(),refreshRuntime()]);
     if (seq === checkSequence) checkReport = report;
     return report;
   } catch {
@@ -165,6 +165,7 @@ async function openCheckup() {
       <small>${report.routes.length} 條路由 · ${report.ruleCount} 條規則</small></div>
       ${message ? '<p class="check-result" role="status">'+esc(message)+'</p>' : ''}
       <p>檢查本機埠設定、上游串鏈與分流走向。未測試外部連線。</p>
+      ${runtimeWarnings().map(w=>'<p class="runtime-failed">'+esc(w.label+' · '+w.message)+'</p>').join('')}
       <div class="issue-list"></div>`;
     const list = body.querySelector('.issue-list');
     if (!issues.length) {

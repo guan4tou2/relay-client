@@ -26,6 +26,8 @@
 #tabseg button,.ops button,.rc-tools button,.metric-link {transition:background-color .12s,color .12s}
 #content .rc-box {box-shadow:0 2px 8px #00000008}
 #serviceSummary {cursor:pointer;width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:12px;border:1px solid var(--sep);border-radius:14px;background:linear-gradient(105deg,var(--accent-dim),var(--card));padding:16px 18px;text-align:left;color:var(--text2);font-size:13px;margin-bottom:10px}
+#serviceSummary[data-warn=true] b,.ops .runtime-failed,.check-dialog .runtime-failed {color:var(--amber)}
+#serviceSummary[data-warn=true][data-live] b:before {background:var(--amber);box-shadow:0 0 0 4px var(--amber-dim)}
 #serviceSummary b {color:var(--text);font-size:15px}
 #serviceSummary b:before {content:'';display:inline-block;width:9px;height:9px;margin-right:9px;background:var(--text3);border-radius:50%}
 #serviceSummary[data-live=true] b:before {background:var(--good);box-shadow:0 0 0 4px var(--good-dim)}

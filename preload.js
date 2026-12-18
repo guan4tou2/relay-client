@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('api', {
   mcpActivity: () => ipcRenderer.invoke('mcp-activity'),
   mcpTest: () => ipcRenderer.invoke('mcp-test'),
   mcpRotate: () => ipcRenderer.invoke('mcp-rotate'),
+  runtimeHealth: () => ipcRenderer.invoke('runtime-health'),
   portHealth: () => ipcRenderer.invoke('port-health'),
   testChain: id => ipcRenderer.invoke('test-chain', id),
   connections: () => ipcRenderer.invoke('live-connections'),
