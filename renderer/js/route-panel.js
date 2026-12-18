@@ -12,7 +12,7 @@ function openRoute(id) {
   let n = 10808; while (used.includes(n)) n++;
   if (!closeAllSheets()) return;
   S.routeSheet = true; S.routeEditing = id || null; S.routeBusy = false; closeMenu();
-  S.draft = r ? { label: r.label, localPort: String(r.localPort), kind: r.kind, hops: [...r.hops], enabled: r.enabled !== false, autoStart: r.autoStart !== false }
+  S.draft = r ? { label: r.label, localPort: String(r.localPort), kind: r.kind, hops: Array.isArray(r.hops) ? [...r.hops] : [], enabled: r.enabled !== false, autoStart: r.autoStart !== false }
               : { label: '', localPort: String(n), kind: 'socks5', hops: [], enabled: true, autoStart: true };
   renderRouteSheet();
   trackDraft('rdSave');
@@ -176,6 +176,7 @@ async function saveRouteSheet() {
   catch (e) { state.routeBusy = false; setSheetBusy('rdSave', '儲存路由', false); flash('儲存路由失敗：' + (e && e.message || e), 'var(--red)'); return; }
   state.routeBusy = false;
   state.routes = routes || (await window.api.getRoutes());
+  refreshCheckup();
   state.sel = id;
   rememberEdit('dashboard', id); finishDraft();
   closeRouteSheet();

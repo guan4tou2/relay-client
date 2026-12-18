@@ -1,0 +1,48 @@
+/* Configuration health and live overview */
+#checkNow {color:var(--text2)}
+#homeStatus {display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px;flex-wrap:wrap}
+#homeStatus button,.trend-switch button,.check-dialog button {cursor:pointer;color:var(--text2);background:transparent;border:0;font:inherit;border-radius:8px;padding:7px 11px}
+#homeStatus button {background:var(--fill2);font-size:12px}
+#homeStatus #healthSummary[data-warn=false] {color:var(--good);background:var(--good-dim)}
+#checkNow[data-warn=true],#homeStatus button[data-warn=true],.check-summary[data-warn=true] {background:var(--amber-dim);color:var(--amber)}
+#homeStatus button:hover,.check-dialog button:hover:not(:disabled),.trend-switch button:hover {color:var(--accent);background:var(--accent-dim)}
+.home-speed {margin-left:auto;display:flex;gap:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#homeDown {color:var(--good)}
+#homeUp {color:var(--accent)}
+.trend-switch {display:flex;gap:2px;padding:3px;background:var(--fill2);border-radius:10px;font-size:12px}
+.trend-switch button {padding:5px 11px;font-weight:600}
+.trend-switch button[aria-pressed=true] {background:var(--card);color:var(--text);box-shadow:0 1px 3px #0002}
+#liveChart .trend-scale {white-space:nowrap}
+.home-route .last-probe {margin:0 0 0 auto;white-space:nowrap;font-family:inherit}
+.check-dialog {width:min(580px,90vw);max-height:88vh;padding:0;overflow:hidden}
+.check-dialog[open] {display:flex;flex-direction:column}
+.check-dialog header,.check-summary,.check-row,.check-controls {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.check-dialog header {padding:14px 20px 10px}
+#checkClose {font-size:15px}
+#checkBody {padding:4px 20px 16px;overflow:auto;min-height:0;display:grid;gap:12px;font-size:13px;line-height:1.6}
+.check-summary {background:var(--good-dim);color:var(--good);font-weight:600;padding:12px 14px;border-radius:10px}
+.check-summary small {font-weight:400;font-size:12px}
+.check-dialog .check-result {color:var(--text);background:var(--fill2);border-radius:8px;padding:10px 12px}
+.check-dialog input {accent-color:var(--accent);margin:0 4px 0 0}
+.check-controls {flex-wrap:wrap}
+.check-controls select {max-width:260px}
+.check-dialog label,.check-dialog select,.check-dialog input {cursor:pointer}
+.check-row {border-top:1px solid var(--sep);padding:10px 6px}
+.check-row span {flex:1;overflow-wrap:anywhere}
+.check-row small {display:block;color:var(--text2);font-size:12px}
+label.check-row:hover {background:var(--fill2)}
+.check-row:has(:checked) {background:var(--accent-dim)}
+.check-dialog button {font-size:13px;white-space:nowrap}
+.check-dialog footer {border-top:1px solid var(--sep);padding:14px 20px}
+.check-dialog footer button {border:1px solid var(--sep);padding:6px 13px;color:var(--text)}
+.check-dialog footer .rc-primary {background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
+.check-dialog button:disabled {opacity:.45;cursor:default}
+.check-dialog select:focus-visible,.check-dialog input:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#rescan {margin-right:auto}
+@media(max-height:730px) {
+  #view-home .usage-graph {height:105px}
+  #view-home .rc-box {margin-bottom:9px}
+  #view-home .usage-strip {margin-top:8px;padding:9px 0}
+  #view-home .home-route {padding-block:6px}
+  #homeStatus {margin-bottom:9px}
+}

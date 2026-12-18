@@ -107,6 +107,7 @@ async function doImport(servers, routes, overwrite) {
     }
     state.servers = await window.api.getServers();
     state.routes = await window.api.getRoutes();
+    refreshCheckup();
     if (!state.sel && state.routes[0]) state.sel = state.routes[0].id;
     renderSidebar(); showTab(state.tab);
     flash(`已匯入 ${ns} 台伺服器 · ${nr} 條路由` + (skipped ? `（略過 ${skipped} 筆重複）` : '')

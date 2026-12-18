@@ -12,7 +12,7 @@ function fixture() {
     version: '1',
     config: {
       getMcpKey: () => key, setMcpKey: k => { key = k; },
-      getSettings: () => ({ password: 'secret' }), getSplit: () => split,
+      getServerIds: () => ['secret'], getSettings: () => ({ password: 'secret' }), getSplit: () => split,
       getRoutes: () => [{ id: 'private', localPort: 1080, label: 'secret', hops: ['secret'] }],
     },
     ks: { getState: () => ({ reason: 'secret' }) }, systemProxy: { isEnabled: () => true },

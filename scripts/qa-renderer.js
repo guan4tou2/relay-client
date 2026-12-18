@@ -17,7 +17,13 @@ let starts = 0, logReads = 0;
 const healthTools = require('../src/main/health');
 const qaDraft = healthTools.draftStore(profile, require('electron').safeStorage);
 const qaDebug = healthTools.diagnostics(()=>app.getAppMetrics());
+const healthCheck = require('../src/main/config-health').createConfigHealth({
+  getRoutes:()=>routes, getServerIds:()=>['s1'], getSplit:()=>structuredClone(split),
+  saveSplit:patch=>Object.assign(split,patch),
+},async()=>null);
 const handlers = {
+  'config-health':()=>healthCheck.scan(),
+  'repair-targets':(_,request)=>healthCheck.repair(request),
   'mcp-state': () => ({ enabled: false, failed: false }),
   'mcp-enable': (_,enabled) => ({ enabled, failed: false }),
   'mcp-config': () => ({ mcpServers: { relayclient: { command: 'node', args: ['C:\\QA Test\\relay.cjs'], env: { QA: 'demo' } } } }),
@@ -62,6 +68,26 @@ function storageTest() {
   assert.equal(config.getServer(s.id).name, 'fixture-unique-sample');
   assert.deepEqual(config.getRoutes()[0].hops,[s.id]);
   console.log('Isolated encrypted restore passed');
+  config.setRoutes([{id:'local',hops:[s.id],kind:'socks5',localPort:12345}]);
+  config.saveSplit({rules:[{id:'r',when:{app:{match:'name',value:'example.exe'}},target:'gone'}],defaultTarget:'gone'});
+  const {createConfigHealth}=require('../src/main/config-health');
+  const service=createConfigHealth(config,async()=>null);
+  const report=service.scan();
+  assert.equal(report.issues.length,2);
+  return service.repair({version:report.version,keys:report.issues.map(p=>p.key),target:'local'}).then(async()=>{
+    const disk=JSON.parse(fs.readFileSync(path.join(profile,'config.json'),'utf8'));
+    assert.equal(disk.settings.split.rules[0].target,'local');
+    assert.equal(disk.settings.split.defaultTarget,'local');
+    const reopened=createConfigHealth(config,async()=>null);
+    assert.equal(reopened.scan().issues.length,0);
+    assert.equal(reopened.scan().canUndo,false);
+    const {query}=require('../src/main/mcp-tools');
+    const deps={config,routes:{runningRoutes:()=>[]}};
+    assert.deepEqual(await query('validate_config',{},deps),{issues:[]});
+    await service.repair({version:service.scan().version,undo:true});
+    assert.equal((await query('validate_config',{},deps)).issues.length,2);
+    console.log('Isolated health repair, persisted targets, MCP and undo passed');
+  });
 }
 
 // Timed idle runs use the same read-only IPC fixtures, without the interactive QA workload.
@@ -138,7 +164,7 @@ async function verifyRendererRecovery(win, read) {
 }
 
 async function run() {
-  if (!idle) storageTest();
+  if (!idle) await storageTest();
   const size = idle ? { width:1120, height:760, frame:false } : { width:900, height:700, frame:false };
   const win = new BrowserWindow({ ...size, show: false, paintWhenInitiallyHidden: !process.env.RELAY_HIDDEN_ONLY,
     webPreferences: { preload: path.resolve(__dirname, '../preload.js'), backgroundThrottling: !!idle, sandbox: true, offscreen: !idle }
@@ -328,6 +354,38 @@ async function run() {
   assert.equal(await read('state.tab'), 'servers');
   await read("showTab('home'); displayInsights('home')");
   assert.deepEqual(await headerGeometry(), initialHeader);
+  await read("ses('r0').series=new TrafficHistory(200);ses('r0').series.add(512,1024);$('trendLive').click()");
+  assert(await read("$('liveChart').textContent.includes('1.0 KB/s')"));
+  assert(await read("!$('liveChart').hidden && $('weekChart').hidden && !!$('liveChart').querySelector('svg')"));
+  await read("$('trendWeek').click()");
+  const originalSplit = structuredClone(split);
+  split.rules = [{id:'broken',target:'old',when:{app:{match:'name',value:'demo.exe'}}}];
+  split.defaultTarget = 'old';
+  await read("openCheckup()");
+  assert.equal(await read("document.querySelectorAll('#checkBody .check-row').length"),2);
+  await read(`$('checkAll').click(); const targetQA = document.querySelector('#checkBody select');
+    targetQA.value='r0';targetQA.dispatchEvent(new Event('change'));$('reviewRepair').click()`);
+  assert.equal(split.defaultTarget,'old');
+  assert(await read("$('checkBody').textContent.includes('10810')"));
+  await read("$('backToCheck').click(); $('reviewRepair').click(); $('confirmRepair').onclick()");
+  assert.equal(split.defaultTarget,'r0');
+  assert.equal(split.rules[0].target,'r0');
+  assert(await read("$('healthSummary').textContent.includes('通過') && !!$('repairUndo')"));
+  await read("$('repairUndo').click();$('confirmRepair').onclick()");
+  assert.equal(split.rules[0].target,'old');
+  assert.equal(split.defaultTarget,'old');
+  assert(await read("$('healthSummary').textContent.includes('2 項')"));
+  await read("$('checkClose').click()");
+  await new Promise(resolve=>setTimeout(resolve,50));
+  const beforeRoutes = routes.splice(0);
+  await read('openCheckup()');
+  assert(await read("!!$('newCheckRoute') && !$('reviewRepair') && !$('checkAll')"));
+  await read("$('checkClose').click()");
+  routes.push(...beforeRoutes);
+  delete split.defaultTarget;
+  delete split.globalTarget;
+  Object.assign(split,originalSplit);
+  await read("window.api.getSplit().then(applySplit); refreshCheckup()");
   await read("document.querySelector('#homeRoutes [data-inspect=r1]').click()");
   assert.equal(await read("state.sel"), 'r1');
   assert.equal(await read("$('routeQuery').value='10810';renderSidebar();$('routeList').querySelectorAll('[data-rid]').length"), 1);

@@ -42,7 +42,7 @@ function mount() {
 
     <div class="rc-bar" role="status">
       <span id="proxyNow"></span><button id="proxyMove" hidden>切換至所選路由</button>
-      <button id="engineNow"></button>
+      <button id="engineNow"></button><button id="checkNow" title="檢查路由與分流設定">健康檢查</button>
     </div>
     <div id="applyNotice" class="rc-bar" hidden><span id="applyReason"></span><button id="applyRetry">重新套用</button></div>
     <div id="banner" style="display:none;flex-shrink:0;align-items:center;gap:10px;padding:9px 16px;background:var(--accent-dim);border-bottom:1px solid var(--sep);font-size:12.5px;animation:toastIn .22s ease-out">
@@ -278,6 +278,8 @@ function showTab(tab) {
     buildPreferences(); buildStudioSettings();
   }
   state.tab = tab; updateStudio(tab);
+  $('checkNow').hidden = false;
+  if (tab === 'home') refreshCheckup();
   scheduleInsights();
   for (const name of ['home','usage','archive','inbox']) $('view-' + name).hidden = tab !== name;
   if (tab === 'home' || tab === 'usage') displayInsights(tab);
@@ -452,6 +454,7 @@ async function deleteRoute(id) {
     if (result.engineError) applyProblem('split', '分流未套用 · ' + result.engineError, retrySplit);
     dropSes(id); applyProblem(id);
     state.routes = result.routes || result;
+    refreshCheckup();
     if (state.sel === id) state.sel = state.routes[0]?.id || null;
     ruleUndo = null;
     renderSidebar(); showTab(state.tab);

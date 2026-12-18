@@ -37,6 +37,7 @@ function acceptProxy(snapshot) {
 
 function updateOverview() {
   if (!$('proxyNow')) return;
+  if (state.tab === 'home') syncHomeStatus();
   const route = state.routes.find(r => r.id === state.sysRoute);
   const current = curRoute();
   const proxy = $('proxyNow');
