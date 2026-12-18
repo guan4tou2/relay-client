@@ -18,6 +18,7 @@ const healthTools = require('../src/main/health');
 const qaDraft = healthTools.draftStore(profile, require('electron').safeStorage);
 const qaDebug = healthTools.diagnostics(()=>app.getAppMetrics());
 const handlers = {
+  'mcp-state': () => ({ enabled: false, failed: false }),
   'workspace-draft':(_,value)=>qaDraft.save(value),
   'desktop-health':(_,action)=>action==='startup'?{notices:[],draft:qaDraft.read()}:qaDebug.control(action),
   'get-routes': () => routes,
@@ -138,9 +139,11 @@ async function run() {
   if (!idle) storageTest();
   const size = idle ? { width:1120, height:760, frame:false } : { width:900, height:700, frame:false };
   const win = new BrowserWindow({ ...size, show: false, paintWhenInitiallyHidden: !process.env.RELAY_HIDDEN_ONLY,
-    webPreferences: { preload: path.resolve(__dirname, '../preload.js'), backgroundThrottling: !!idle, sandbox: true }
+    webPreferences: { preload: path.resolve(__dirname, '../preload.js'), backgroundThrottling: !!idle, sandbox: true, offscreen: !idle }
   });
   if (!idle) {
+    // Keep hidden-window resize frames flowing on headless Windows runners.
+    win.webContents.on('paint', () => {});
     require('../src/main/state').state.mainWindow = win;
     require('../src/main/window').registerIpc(ipcMain);
   }
@@ -286,6 +289,7 @@ async function run() {
   await read("[...$('ruleActions').children].find(b=>b.textContent==='復原上次修改').click(); splitQueue");
   assert.equal(split.rules.length, 5000);
   await read("showTab('servers'); showTab('settings')");
+  assert(await read("document.querySelector('[data-sw=mcp]')?.getAttribute('aria-checked')==='false' && $('mcpCopy').disabled"));
   for (let i=0; i<50 && !await read("$('setUpdate').hidden"); i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert(await read("$('setUpdate').hidden && $('setVersion').textContent.includes('免安裝版')"));
   await read("$('settingsQuery').value='快捷鍵'; $('settingsQuery').dispatchEvent(new Event('input'))");
@@ -351,7 +355,9 @@ async function run() {
   assert.deepEqual(win.getSize(), [900,700]);
   assert(!win.isAlwaysOnTop());
   assert(await read('window.api.resources().then(m=>m.memory>0 && m.uptime>0)'));
-  await new Promise(resolve=>setTimeout(resolve,250));
+  for (let i = 0; i < 60 && await read('window.innerWidth') !== 900; i++) {
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
   assert.equal(await read("document.querySelector('.titlebar').offsetWidth"),900);
   assert.deepEqual(errors, []);
   if (soak) {
