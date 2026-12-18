@@ -8,23 +8,24 @@
 function openLaunchSheet(routeId) {
   const rid = routeId || state.sel || (state.routes[0] || {}).id;
   if (!rid) { flash('請先建立一條路由', 'var(--amber)'); return; }
-  closeAllSheets();
+  if (!closeAllSheets()) return;
   state.launchSheet = true;
   state.launchDraft = { routeId: rid, mode: 'browser', browserName: null, exePath: '', exeArgs: '', remember: true };
   state.launchBusy = false; state.launchPreview = '';
   closeMenu();
   renderLaunchSheet();
+  trackDraft('lsGo');
   loadBrowsersThen();
   refreshLaunchPreview();
 }
-function closeLaunchSheet() { state.launchSheet = false; closeMenu(); $('launchSheetMount').innerHTML = ''; }
+function closeLaunchSheet() { if (!discardDraft()) return false; state.launchSheet = false; closeMenu(); $('launchSheetMount').innerHTML = ''; }
 
 async function loadBrowsersThen() {
   if (!state.browsers.length) {
     try { state.browsers = (await window.api.listBrowsers()) || []; } catch { state.browsers = []; }
   }
   const d = state.launchDraft; if (!d) return;
-  if (!d.browserName) { const b = state.browsers.find(x => x.found); if (b) d.browserName = b.name; }
+  if (!d.browserName) { const b = state.browsers.find(x => x.found); if (b) { d.browserName = b.name; if (draftWatch?.key === 'lsGo') draftWatch.initial.browserName = b.name; } }
   renderLaunchSheet(); refreshLaunchPreview();
 }
 
@@ -149,11 +150,13 @@ async function runLaunch() {
   const d = state.launchDraft; if (!d || state.launchBusy) return;
   state.launchBusy = true; renderLaunchSheet();
   try {
+    await splitQueue;
     const r = await window.api.launchInstance(d);
     if (r && r.ok) {
+      finishDraft();
       closeLaunchSheet();
       flash(r.ruleAdded ? `已啟動，並登記規則「${r.ruleAdded}」` : '已啟動');
-      if (r.ruleAdded) { try { const sp = await window.api.getSplit(); if (sp && Array.isArray(sp.rules)) state.splitRules = sp.rules; } catch {} }
+      if (r.ruleAdded) { ruleUndo = null; try { const sp = await window.api.getSplit(); if (sp && Array.isArray(sp.rules)) state.splitRules = sp.rules; } catch {} }
       renderSidebar();
     } else {
       state.launchBusy = false; renderLaunchSheet();
@@ -186,7 +189,7 @@ function renderInstances() {
       </span>
       <span style="width:78px;flex-shrink:0"><span title="${isB ? '啟動參數綁定代理，免提權' : '分流引擎依程式名稱比對'}" style="font-size:9.5px;font-weight:700;letter-spacing:.3px;padding:2px 6px;border-radius:5px;background:${isB ? 'var(--accent-dim)' : 'var(--purple-dim)'};color:${isB ? 'var(--accent)' : 'var(--purple)'};white-space:nowrap">${isB ? '獨立實例' : '引擎接管'}</span></span>
       <span style="flex:1;min-width:0;display:flex;align-items:center;gap:7px">
-        <span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:${on ? 'var(--good)' : 'var(--amber)'};animation:${on ? 'dotBeat 2.2s ease-in-out infinite' : 'none'}"></span>
+        <span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:${on ? 'var(--good)' : 'var(--amber)'}"></span>
         <span style="display:flex;flex-direction:column;min-width:0;gap:1px">
           <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${on ? 'var(--text)' : 'var(--amber)'}">${esc(route ? (route.label || i.routeId) : '（路由已刪除）')}</span>
           <span style="font-size:10.5px;color:var(--text3);font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;white-space:nowrap">${route ? '127.0.0.1:' + esc(route.localPort) : ''}</span>

@@ -11,23 +11,11 @@ function buildDashboard() {
       <div id="dashStatus" style="display:flex;align-items:center;gap:8px;font-size:12.5px;padding:0 2px;flex-wrap:wrap"></div>
       <div style="background:var(--card);border:1px solid var(--sep);border-radius:16px;padding:13px 20px;display:flex;flex-direction:column;gap:12px">
         <div style="display:flex;align-items:center;gap:20px">
-          <button id="powerBtn" title="啟動路由（空白鍵）" style="width:84px;height:84px;flex-shrink:0;position:relative;border:none;background:transparent;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center">
-            <span id="pwRipple" style="position:absolute;inset:-6px;border-radius:50%;border:1px solid var(--good);opacity:0"></span>
-            <span id="pwHalo" style="position:absolute;inset:0;border-radius:50%;background:transparent"></span>
-            <svg width="84" height="84" viewBox="0 0 256 256" style="position:absolute;inset:0;overflow:visible">
-              <defs>
-                <linearGradient id="v2tail" x1="0" y1="0" x2="1" y2="1"><stop id="tailStop0" offset="0" stop-color="var(--accent)" stop-opacity="0"></stop><stop id="tailStop1" offset="1" stop-color="var(--accent)" stop-opacity="1"></stop></linearGradient>
-                <linearGradient id="v2sweep" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0"></stop><stop offset=".55" stop-color="var(--accent)" stop-opacity=".55"></stop><stop offset="1" stop-color="var(--accent)" stop-opacity="1"></stop></linearGradient>
-              </defs>
-              <circle cx="128" cy="128" r="90" fill="none" stroke="var(--fill2)" stroke-width="13"></circle>
-              <g id="pwArcGroup" style="transform-origin:128px 128px">
-                <g style="transform-origin:128px 128px;transform:rotate(-90deg)"><circle id="pwTop" cx="128" cy="128" r="90" fill="none" stroke="var(--accent)" stroke-width="13" stroke-linecap="round" stroke-dasharray="283 283" stroke-dashoffset="283" style="opacity:0"></circle></g>
-                <g style="transform-origin:128px 128px;transform:rotate(90deg)"><circle id="pwBot" cx="128" cy="128" r="90" fill="none" stroke="var(--good)" stroke-width="13" stroke-linecap="round" stroke-dasharray="283 283" stroke-dashoffset="283" style="opacity:0"></circle></g>
-              </g>
-              <g id="pwSweep" style="transform-origin:128px 128px;opacity:0"><path d="M60 173 A90 90 0 0 1 218 128" fill="none" stroke="url(#v2sweep)" stroke-width="13" stroke-linecap="round"></path></g>
-              <g id="pwSpin" style="transform-origin:128px 128px;opacity:0"><path d="M128 38 A90 90 0 0 1 218 128" fill="none" stroke="url(#v2tail)" stroke-width="13" stroke-linecap="round"></path><circle id="pwSpinDot" cx="218" cy="128" r="8.5" fill="var(--accent)"></circle></g>
-              <circle id="pwNode" cx="128" cy="128" r="26" fill="var(--text3)" style="transition:fill .35s,r 1.2s cubic-bezier(.32,.72,0,1);transform-origin:128px 128px"></circle>
-              <circle id="pwHole" cx="128" cy="128" r="9" fill="var(--card)" style="transition:r 1.2s cubic-bezier(.32,.72,0,1)"></circle>
+          <button id="powerBtn" title="啟動路由（空白鍵）">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v9M6 6a9 9 0 1 0 12 0"/>
+              <path d="m5 12 5 5 9-10"/>
+              <path d="m7 7 10 10M17 7 7 17"/>
             </svg>
           </button>
           <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
@@ -91,6 +79,13 @@ function buildDashboard() {
       <div id="dashInstances" style="display:none"></div>
     </div>`;
 
+  const traffic = $('rangeSeg').parentElement.parentElement;
+  const chain = $('chainRow').parentElement;
+  chain.before(traffic);
+  traffic.classList.add('rc-traffic');
+  const metrics = $('statConns').parentElement.parentElement;
+  metrics.className = 'rc-metrics';
+  traffic.prepend(metrics);
   $('powerBtn').onclick = () => togglePower();
   $('sysToggle').onclick = () => toggleSys();
   $('copyAddr').onclick = () => copyAddr();
@@ -99,45 +94,32 @@ function buildDashboard() {
 }
 
 function renderRange() {
-  $('rangeSeg').innerHTML = ['60 秒', '5 分鐘'].map(r =>
+  $('rangeSeg').innerHTML = ['60 秒', '5 分鐘', '15 分鐘'].map(r =>
     `<button data-r="${r}" style="border:none;cursor:pointer;height:27px;padding:0 11px;border-radius:6px;font-size:12px;white-space:nowrap;flex-shrink:0;${segCss(state.range === r)}">${r}</button>`
   ).join('');
   $('rangeSeg').querySelectorAll('button').forEach(b => b.onclick = () => { state.range = b.dataset.r; renderRange(); updateTraffic(); });
 }
 
-// 電源按鈕：讀 selected route 的 session，套用到常駐 SVG（保留元素才能觸發 stroke-dashoffset / r 過場）
+// 只在同一條路由完成啟動時播放回饋，切換路由時直接顯示狀態。
 function updatePower() {
-  if (!$('pwTop')) return;
+  const button = $('powerBtn');
+  if (!button) return;
   const S = ses(state.sel);
   const running = S.status === 'running', connecting = S.status === 'connecting', closing = S.status === 'closing', failing = S.status === 'failing';
-  const prog = S.prog || 0, settle = !!S.settle, shaking = !!S.shaking;
-  const topOff = 283 - 141.4 * Math.min(1, prog / 0.55) - 0.1;
-  const botOff = 283 - 141.4 * Math.max(0, (prog - 0.55) / 0.45) - 0.1;
-  const arcOpacity = prog > 0.001 ? '1' : '0';
-  const tailColor = failing ? 'var(--red)' : 'var(--accent)';
-  const transTop = closing ? 'stroke-dashoffset .55s cubic-bezier(.4,0,.6,1) .3s,opacity .3s' : failing ? 'stroke-dashoffset .3s ease-out,opacity .2s' : 'stroke-dashoffset 1.9s cubic-bezier(.25,.5,.3,1),opacity .3s';
-  const transBot = closing ? 'stroke-dashoffset .5s cubic-bezier(.4,0,.6,1),opacity .3s' : 'stroke-dashoffset 1.5s cubic-bezier(.3,.4,.2,1) 1.9s,opacity .3s';
-
-  const top = $('pwTop'), bot = $('pwBot'), spin = $('pwSpin'), node = $('pwNode'), hole = $('pwHole');
-  $('pwArcGroup').style.animation = settle ? 'arcSettle 1.5s 1 both' : 'none';
-  top.style.transition = transTop; top.style.opacity = arcOpacity; top.style.stroke = failing ? 'var(--red)' : 'var(--accent)'; top.setAttribute('stroke-dashoffset', String(topOff));
-  bot.style.transition = transBot; bot.style.opacity = arcOpacity; bot.style.stroke = failing ? 'var(--red)' : 'var(--good)'; bot.setAttribute('stroke-dashoffset', String(botOff));
-  spin.style.animation = connecting ? 'spinArc 1.15s cubic-bezier(.6,.05,.4,.95) infinite' : closing ? 'spinArc .8s linear infinite reverse' : 'none';
-  spin.style.opacity = failing ? '0' : connecting ? '1' : closing ? '.6' : '0';
-  $('tailStop0').setAttribute('stop-color', tailColor); $('tailStop1').setAttribute('stop-color', tailColor); $('pwSpinDot').setAttribute('fill', tailColor);
-  $('powerBtn').style.animation = shaking ? 'shake .5s cubic-bezier(.36,.07,.19,.97) 1' : 'none';
-  node.style.fill = failing ? 'var(--red)' : running ? 'var(--good)' : (connecting || closing) ? 'var(--accent)' : 'var(--text3)';
-  node.setAttribute('r', (connecting || closing) ? String(15 + 11 * prog) : '26');
-  node.style.animation = running ? 'nodeBeat .55s cubic-bezier(.32,.72,0,1) 1' : 'none';
-  hole.setAttribute('r', running ? '11' : (connecting || closing) ? String(9 * prog) : '9');
-  $('pwRipple').style.opacity = running ? '1' : '0'; $('pwRipple').style.animation = running ? 'ripple 2.6s ease-out infinite' : 'none';
-  $('pwHalo').style.background = running ? 'var(--good-dim)' : 'transparent';
-
+  const status = S.status || 'idle';
+  if (button.dataset.state !== status || button.dataset.route !== state.sel) {
+    button.toggleAttribute('data-feedback', button.dataset.route === state.sel &&
+      button.dataset.state === 'connecting' && (running || failing));
+    button.dataset.state = status;
+    button.dataset.route = state.sel;
+  }
   const cur = curRoute();
-  $('powerBtn').title = failing ? '重新啟動這條路由（空白鍵）' : running ? '停止路由（空白鍵）' : '啟動路由（空白鍵）';
+  button.disabled = connecting || closing || applyingRoutes.has(state.sel);
+  button.title = failing ? '重新啟動這條路由（空白鍵）' : running ? '停止路由（空白鍵）' : '啟動路由（空白鍵）';
+  button.setAttribute('aria-label', button.disabled ? (closing ? '正在停止' : '處理中') : button.title);
   $('pwTitle').textContent = failing ? '啟動失敗' : running ? '執行中' : connecting ? (S.stage || '正在啟動…') : closing ? '正在停止…' : '未執行';
   // 位址已經在下方的複製鈕上，這行改顯示路由名稱（原本兩處都寫 SOCKS5 127.0.0.1:…）
-  $('pwSub').textContent = cur ? (cur.label || '未命名路由') : '尚未選擇路由';
+  $('pwSub').title = $('pwSub').textContent = cur ? (cur.label || '未命名路由') : '尚未選擇路由';
   $('pwMeta').textContent = failing ? (S.failReason || '') : cur ? (cur.hops.length ? cur.hops.length + ' 跳 · 出口 ' + srvName(cur.hops[cur.hops.length - 1]) : '尚未設定跳點') : '';
 }
 
@@ -156,8 +138,6 @@ function updateChain() {
     const lit = running || c.stage <= doneHops;
     const hasNext = i < arr.length - 1;
     const linkColor = running ? 'var(--good)' : c.stage < doneHops ? 'var(--accent)' : 'var(--sep)';
-    const dash = (running || connecting) ? '4 4' : '0';
-    const flowAnim = (running || connecting) ? 'hopFlow .6s linear infinite' : 'none';
     return `<div style="display:flex;align-items:flex-start;flex-shrink:0">
       <div style="width:118px;display:flex;flex-direction:column;align-items:center;gap:5px">
         <div style="width:34px;height:34px;border-radius:10px;background:${lit ? 'var(--accent-dim)' : 'var(--fill2)'};border:1px solid ${lit ? 'var(--accent)' : 'var(--sep)'};display:flex;align-items:center;justify-content:center;color:${lit ? 'var(--accent)' : 'var(--text3)'}">${c.icon}</div>
@@ -166,7 +146,7 @@ function updateChain() {
         <span style="font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:2px 6px;border-radius:5px;background:var(--fill2);color:var(--text2);white-space:nowrap">${esc(c.badge)}</span>
       </div>
       ${hasNext ? `<svg width="46" height="38" viewBox="0 0 46 38" style="flex-shrink:0">
-        <line x1="2" y1="19" x2="40" y2="19" stroke="${linkColor}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${dash}" style="animation:${flowAnim}"></line>
+        <line x1="2" y1="19" x2="40" y2="19" stroke="${linkColor}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${connecting ? '4 4' : 'none'}"></line>
         <polyline points="34 13 40 19 34 25" fill="none" stroke="${linkColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
       </svg>` : ''}
     </div>`;
@@ -175,35 +155,65 @@ function updateChain() {
 
 // 速率圖取樣：TICK_MS 一點，所以 60 秒 = 200 點、5 分鐘 = 1000 點
 const TICK_MS = 300;
-const RANGE_SEC = { '60 秒': 60, '5 分鐘': 300 };
-const SERIES_MAX = Math.round(300 * 1000 / TICK_MS); // 緩衝一律留滿 5 分鐘，切區間才不用等資料重長
+const RANGE_SEC = { '60 秒': 60, '5 分鐘': 300, '15 分鐘': 900 };
+const SERIES_MAX = Math.round(900 * 1000 / TICK_MS); // 緩衝一律留滿 15 分鐘，切區間才不用等資料重長
 const DRAW_MAX = 280;                                // 圖寬 560，最密兩點一像素
+
+function setStat(id, value) {
+  const el = $(id);
+  if (el.textContent !== value) el.textContent = value;
+}
+function setPoints(id, points) {
+  const el = $(id);
+  if (el.getAttribute('points') !== points) el.setAttribute('points', points);
+}
 
 function updateTraffic() {
   if (!$('lineDown')) return;
   const S = ses(state.sel);
   const cap = Math.round((RANGE_SEC[state.range] || 60) * 1000 / TICK_MS);
-  const raw = (S.series || []).slice(-cap);
+  const history = S.series instanceof TrafficHistory ? S.series : null;
+  const count = history ? Math.min(cap, history.length) : 0;
+  // 全段為零時只需兩個端點，避免每秒複製及重算最多 3000 個點。
+  const pts = history ? history.recent(cap, history.silent >= count ? 2 : DRAW_MAX) : [];
   // 下限原本是 3 MB/s：一般瀏覽（幾十到幾百 KB/s）整條線貼在底部看不出起伏。
   // 改成 64 KB/s 下限，並在上方格線標出刻度，免得小流量被放大成像滿載。
-  const max = Math.max(64 * 1024, ...raw.map(p => Math.max(p.down, p.up)));
-  $('chartScale').textContent = fmtBytes(max * 66 / 78) + '/s';
+  let max = 64 * 1024;
+  for (const p of pts) max = Math.max(max, p.down, p.up);
+  setStat('chartScale', fmtBytes(max * 66 / 78) + '/s');
   // x 軸釘右緣、依時間往左長；不再把手上的點硬撐滿整條寬度，否則資料不滿一格時兩個區間會畫出一模一樣的圖
-  const x0 = raw.length ? 560 * (cap - raw.length) / (cap - 1) : 560;
-  const pts = thinSeries(raw, DRAW_MAX);
+  const x0 = count ? 560 * (cap - count) / (cap - 1) : 560;
   const step = pts.length > 1 ? (560 - x0) / (pts.length - 1) : 0;
-  const xy = key => pts.map((p, i) => `${(x0 + i * step).toFixed(1)},${(88 - (p[key] / max) * 78).toFixed(1)}`).join(' ');
-  const ld = xy('down'), lu = xy('up');
-  $('lineDown').setAttribute('points', ld);
-  $('lineUp').setAttribute('points', lu);
-  $('areaDown').setAttribute('points', ld ? `${x0.toFixed(1)},88 ${ld} 560,88` : '');
-  $('downRate').textContent = fmtBytes(S.down || 0) + '/s';
-  $('upRate').textContent = fmtBytes(S.up || 0) + '/s';
-  $('statConns').textContent = String(Math.max(0, S.conns || 0)); // 夾住下界，永不顯示負值
-  $('statUp').textContent = fmtBytes(S.upT || 0);
-  $('statDown').textContent = fmtBytes(S.downT || 0);
+  // 共用橫座標；連續等高的線段只保留兩端，精度維持 0.1 畫素。
+  let ld = '', lu = '', lastDown, lastUp, x = 0, flat = false;
+  for (let i = 0; i < pts.length; i++) {
+    const prevX = x;
+    x = Math.round((x0 + i * step) * 10) / 10;
+    const down = Math.round(880 - pts[i].down * 780 / max) / 10;
+    const up = Math.round(880 - pts[i].up * 780 / max) / 10;
+    const same = down === lastDown && up === lastUp;
+    if (flat && !same) {
+      ld += ' ' + prevX + ',' + lastDown;
+      lu += ' ' + prevX + ',' + lastUp;
+    }
+    flat = same;
+    if (!flat || i === pts.length - 1) {
+      ld += (i ? ' ' : '') + x + ',' + down;
+      lu += (i ? ' ' : '') + x + ',' + up;
+    }
+    lastDown = down;
+    lastUp = up;
+  }
+  setPoints('lineDown', ld);
+  setPoints('lineUp', lu);
+  setPoints('areaDown', ld ? `${x0.toFixed(1)},88 ${ld} 560,88` : '');
+  setStat('downRate', fmtBytes(S.down || 0) + '/s');
+  setStat('upRate', fmtBytes(S.up || 0) + '/s');
+  setStat('statConns', String(Math.max(0, S.conns || 0))); // 夾住下界，永不顯示負值
+  setStat('statUp', fmtBytes(S.upT || 0));
+  setStat('statDown', fmtBytes(S.downT || 0));
   const upt = S.uptime || 0;
-  $('statUptime').textContent = `${String(Math.floor(upt / 60)).padStart(2, '0')}:${String(upt % 60).padStart(2, '0')}`;
+  setStat('statUptime', `${String(Math.floor(upt / 60)).padStart(2, '0')}:${String(upt % 60).padStart(2, '0')}`);
 }
 
 function updateDashboard() {
@@ -211,12 +221,13 @@ function updateDashboard() {
   updateChain();
   updateTraffic();
   const cur = curRoute();
-  const runIds = runningRouteIds();
+  updateOverview();
+  $('sysToggle').disabled = state.sysBusy;
   $('sysToggle').style.background = state.sys ? 'var(--accent)' : 'var(--fill)';
   $('sysToggle').setAttribute('aria-checked', state.sys ? 'true' : 'false');
   $('sysKnob').style.left = state.sys ? '23px' : '3px';
   const sysTip = $('sysLabel').querySelector('[data-tip]');
-  if (sysTip) sysTip.dataset.tip = runIds.length > 1 ? '系統代理指向目前選取的路由端口' : '所有系統流量改走此端口';
+  if (sysTip) sysTip.dataset.tip = state.sys ? '目前目標見上方狀態列。關閉將停用系統代理' : '啟用後，遵循系統代理的程式將使用選取的路由';
   $('copyIcon').style.color = state.copied ? 'transparent' : 'var(--text3)';
   $('copyChk').style.opacity = state.copied ? '1' : '0';
   $('curKind').textContent = cur ? (cur.kind === 'http' ? 'HTTP' : 'SOCKS5') : '';
@@ -229,6 +240,7 @@ function updateDashboard() {
 // =====================================================================================
 async function togglePower(id) {
   const rid = id || state.sel;
+  if (applyingRoutes.has(rid)) return;
   if (!rid) { flash('請先選擇一條路由'); return; }
   const route = state.routes.find(r => r.id === rid);
   if (!route) return;
@@ -237,74 +249,65 @@ async function togglePower(id) {
 
   // 停止
   if (S.status === 'running') {
-    clearSTimers(rid);
-    setSes(rid, { status: 'closing', prog: 0, settle: false });
+    setSes(rid, { status: 'closing' });
     afterStatusChange();
-    window.api.routeStop(rid).catch(() => {});
-    sTimeout(rid, () => { dropSes(rid); afterStatusChange(); }, 900);
-    flash('已停止 ' + (route.label || '路由'));
-    if (!state.routes.some(r => r.id !== rid && ses(r.id).status === 'running') && state.sys) {
-      state.sys = false;
-      window.api.toggleSystemProxy(false, route.localPort).catch(() => {});
+    try {
+      const result = await window.api.routeStop(rid);
+      if (!result?.ok || result.status?.some(r => r.id === rid && r.running)) throw new Error(result?.error || '路由仍在執行');
+      dropSes(rid);
+      afterStatusChange();
+      flash('已停止 ' + (route.label || '路由'));
+    } catch (e) {
+      setSes(rid, S);
+      afterStatusChange();
+      refreshRouteStatus();
+      flash('停止失敗，請確認狀態後重試 · ' + e.message, 'var(--red)');
     }
     return;
   }
 
-  // 啟動：跑連線動畫時間軸；用真實 routeStart 結果決定 settle
-  const hops = route.hops.map(hid => state.servers.find(x => x.id === hid)).filter(Boolean);
-  clearSTimers(rid);
-  setSes(rid, { status: 'connecting', prog: 0, stage: '綁定 127.0.0.1:' + route.localPort + '…', failReason: '', settle: false, shaking: false,
+  // 啟動
+  if (route.enabled === false) return flash('請先編輯並啟用此路由', 'var(--amber)');
+  setSes(rid, { status: 'connecting', stage: '綁定 127.0.0.1:' + route.localPort + '…', failReason: '',
     series: [], up: 0, down: 0, upT: 0, downT: 0, uptime: 0, conns: 0, hopDone: 0, startTs: 0, _pu: 0, _pd: 0 });
   afterStatusChange();
-  requestAnimationFrame(() => { setSes(rid, { prog: 1 }); if (state.sel === rid && state.tab === 'dashboard') updatePower(); });
-  const t0 = performance.now();
-  const per = 2600 / Math.max(1, hops.length);
-  hops.forEach((hp, i) => sTimeout(rid, () => { setSes(rid, { stage: '第 ' + (i + 1) + ' 跳握手 · ' + hp.name + '…', hopDone: i }); if (state.sel === rid && state.tab === 'dashboard') { updatePower(); updateChain(); } }, 700 + per * i));
-  sTimeout(rid, () => { if (ses(rid).status === 'connecting') { setSes(rid, { stage: '開啟本地監聽…', hopDone: hops.length }); if (state.sel === rid && state.tab === 'dashboard') { updatePower(); updateChain(); } } }, 3000);
 
   let result;
   try { result = await window.api.routeStart(rid); }
   catch (e) { result = { ok: false, error: e.message }; }
 
-  const settle = () => {
-    if (ses(rid).status !== 'connecting') return;
-    if (result && result.ok) {
-      const hint = !state.sysHintSeen && !state.sys;
-      setSes(rid, { status: 'running', prog: 1, stage: '', settle: true, startTs: Date.now() });
-      state.sysHintSeen = true; state.banner = hint ? '路由已啟動。開啟「系統代理」即可讓所有系統流量改走此端口。' : '';
-      showBanner();
-      sTimeout(rid, () => { setSes(rid, { settle: false }); if (state.sel === rid && state.tab === 'dashboard') updatePower(); }, 1560);
-      afterStatusChange();
-      flash('已連線 · ' + (route.label || '路由'));
-    } else if (result && result.conflict) {
-      clearSTimers(rid); dropSes(rid);
-      state.alert = result.conflict; renderAlert(); afterStatusChange();
-    } else {
-      const reason = (result && result.error) || '連線失敗';
-      setSes(rid, { status: 'failing', shaking: true, failReason: reason, stage: '', prog: 0.5 });
-      afterStatusChange();
-      sTimeout(rid, () => { setSes(rid, { shaking: false }); if (state.sel === rid && state.tab === 'dashboard') updatePower(); }, 520);
-      flash((route.label || '路由') + ' 連線失敗');
-    }
-  };
-  const target = (result && result.ok) ? 3450 : (result && result.conflict) ? 0 : 1750;
-  const wait = Math.max(0, target - (performance.now() - t0));
-  setTimeout(settle, wait);
-  flash('正在啟動 ' + (route.label || '路由'));
+  if (ses(rid).status !== 'connecting') return;
+  if (result && result.ok) {
+    applyProblem(rid);
+    const hint = !state.sysHintSeen && !state.sys;
+    setSes(rid, { status: 'running', stage: '', startTs: Date.now() });
+    state.sysHintSeen = true; state.banner = hint ? '路由已啟動。開啟「系統代理」可供遵循系統代理的程式使用。' : '';
+    showBanner();
+    afterStatusChange();
+    flash('已連線 · ' + (route.label || '路由'));
+  } else if (result && result.conflict) {
+    dropSes(rid);
+    state.alert = result.conflict; renderAlert(); afterStatusChange();
+  } else {
+    const reason = (result && result.error) || '連線失敗';
+    setSes(rid, { status: 'failing', failReason: reason, stage: '' });
+    afterStatusChange();
+    flash((route.label || '路由') + ' 啟動失敗 · ' + reason, 'var(--red)');
+  }
 }
 
-async function toggleSys() {
-  const runIds = runningRouteIds();
-  if (!runIds.length) { flash('請先啟動路由', 'var(--amber)'); return; }
+async function toggleSys(switchTarget = false) {
+  if (state.sysBusy) return;
+  const next = switchTarget || !state.sys;
   const cur = curRoute();
-  const next = !state.sys;
-  // 失敗時維持原狀並講出原因：以前 catch 裡直接 state.sys = next，開關顯示「開」但系統根本沒設
+  if (next && (!cur || ses(cur.id).status !== 'running')) return flash('請先啟動選取的路由', 'var(--amber)');
+  state.sysBusy = true; updateOverview();
   try {
-    const r = await window.api.toggleSystemProxy(next, cur && runIds.includes(cur.id) ? cur.localPort : undefined);
-    state.sys = r ? !!r.systemProxyEnabled : state.sys;
-    if (r && r.error) flash('系統代理：' + r.error, 'var(--red)');
-  } catch (e) { flash('切換系統代理失敗：' + (e && e.message || e), 'var(--red)'); }
-  if (state.tab === 'dashboard') updateDashboard();
+    const result = await window.api.toggleSystemProxy(next, cur?.localPort);
+    acceptProxy(result);
+    if (result.error) flash(result.error, 'var(--red)');
+  } catch (e) { flash('切換系統代理失敗 · ' + e.message, 'var(--red)'); }
+  finally { state.sysBusy = false; updateOverview(); }
 }
 
 // 剪貼簿寫入可能被拒（視窗沒焦點、權限），成功才顯示「已複製」

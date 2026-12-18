@@ -64,7 +64,7 @@ jest.mock('electron', () => ({
     getVersion: jest.fn(() => '0.0.0-test'),
   },
   BrowserWindow: jest.fn(() => mockWindow),
-  ipcMain: { handle: jest.fn() },
+  ipcMain: { handle: jest.fn(), on: jest.fn() },
   Tray: jest.fn(() => ({
     setImage: jest.fn(),
     setToolTip: jest.fn(),
@@ -226,8 +226,8 @@ describe('main.js — save-route / delete-route 的路由 id 防護', () => {
     expect(() => ipcHandlers['save-route'](null, { id: 'r-x', localPort: 99999, kind: 'socks5', hops: [] })).toThrow();
   });
 
-  test('delete-route 對不合法的 id 絕不呼叫 rmSync', async () => {
-    const rm = jest.spyOn(fs, 'rmSync').mockImplementation(() => {});
+  test('delete-route 對不合法的 id 絕不呼叫非同步 rm', async () => {
+    const rm = jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
     const ex = jest.spyOn(fs, 'existsSync').mockReturnValue(true);
     try {
       await ipcHandlers['delete-route'](null, '..', {});
@@ -237,7 +237,7 @@ describe('main.js — save-route / delete-route 的路由 id 防護', () => {
 
   test('delete-route 對合法的 id 只刪 browser-profiles 底下那一層', async () => {
     const path = require('path');
-    const rm = jest.spyOn(fs, 'rmSync').mockImplementation(() => {});
+    const rm = jest.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
     const ex = jest.spyOn(fs, 'existsSync').mockReturnValue(true);
     try {
       await ipcHandlers['delete-route'](null, 'r-123', {});
@@ -399,4 +399,63 @@ describe('main.js — 斷線保護的防火牆層', () => {
     await flush();
     expect(fw.removeAll).toHaveBeenCalled();
   });
+});
+
+
+describe('路由與系統狀態同步', () => {
+  test('初始查詢與推送使用相同的代理欄位', async () => {
+    await ipcHandlers['toggle-system-proxy'](null, false);
+    expect(ipcHandlers['get-system-proxy']()).toMatchObject({ enabled: false, routeId: null, targetPort: null });
+  });
+  test('無法切換到已停止的指定路由時不會改選另一條', async () => {
+    const routes = require('../src/main/routes');
+    const running = jest.spyOn(routes, 'runningRoutes').mockReturnValue([{ id: 'test-a', localPort: 19001 }]);
+    try {
+      const result = await ipcHandlers['toggle-system-proxy'](null, true, 19001);
+      expect(result).toMatchObject({ enabled: true, routeId: 'test-a', targetPort: 19001 });
+      const rejected = await ipcHandlers['toggle-system-proxy'](null, true, 19002);
+      expect(rejected.error).toBeTruthy();
+      expect(rejected.targetPort).toBe(19001);
+    } finally { running.mockRestore(); await ipcHandlers['toggle-system-proxy'](null, false); }
+  });
+  test('編輯時保留自動啟動偏好並拒絕重複埠', () => {
+    const config = require('../src/store/config');
+    const before = config.getRoutes();
+    try {
+      const item = { id: 'pref-1', localPort: 19003, kind: 'http', hops: ['s'], autoStart: false };
+      const saved = ipcHandlers['save-route'](null, item);
+      expect(saved.find(r => r.id === item.id).autoStart).toBe(false);
+      expect(() => ipcHandlers['save-route'](null, { ...item, id: 'pref-2' })).toThrow(/端口/);
+    } finally { config.setRoutes(before); }
+  });
+  test.each([{ globalTarget: 'keep' }, { defaultTarget: 'keep' }, { rules: [{ target: 'keep', on: false }] }])(
+    '刪除前會檢查所有分流引用 %j', async patch => {
+      const config = require('../src/store/config');
+      const before = config.getSplit();
+      try {
+        config.saveSplit(patch);
+        await expect(ipcHandlers['delete-route'](null, 'keep', { keepProfile: true })).rejects.toThrow(/移轉/);
+      } finally { config.saveSplit(before); }
+    });
+});
+
+
+test('移轉引用後一次更新路由、規則與下載偏好', async () => {
+  const config = require('../src/store/config');
+  const before = config.getSettings();
+  try {
+    config.updateSettings({ routes: [{id:'old'},{id:'new'}], rulesetDetourRouteId:'old',
+      split:{ schema:2, mode:'rule', defaultTarget:'old', rules:[{id:'demo',target:'old',on:false}] } });
+    const saved = await ipcHandlers['delete-route'](null, 'old', { replacement:'new',keepProfile:true });
+    expect(saved.routes).toEqual([{id:'new'}]);
+    expect(saved.split.rules[0].target).toBe('new');
+    expect(saved.split.defaultTarget).toBe('new');
+    expect(saved.detour).toBe('new');
+  } finally { config.updateSettings(before); }
+});
+
+test('紀錄保留期限只移除已過期且可辨識時間的紀錄', () => {
+  const { pruneLogText } = require('../src/main/log');
+  expect(pruneLogText('2026-01-01T00:00:00.000Z old\nunknown\n2026-12-01T00:00:00.000Z new\n', Date.parse('2026-10-01')))
+    .toBe('unknown\n2026-12-01T00:00:00.000Z new\n');
 });

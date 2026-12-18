@@ -8,9 +8,9 @@ Turn any SOCKS / HTTP upstream into **multiple local ports · multi-hop chains �
 
 [![CI](https://github.com/guan4tou2/relay-client/actions/workflows/ci.yml/badge.svg)](https://github.com/guan4tou2/relay-client/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6)
-![Electron](https://img.shields.io/badge/Electron-32-47848F)
+![Electron](https://img.shields.io/badge/Electron-44-47848F)
 ![Engine](https://img.shields.io/badge/TUN-sing--box-4470c4)
-![Tests](https://img.shields.io/badge/tests-277%20passing-2f9e78)
+![Tests](https://img.shields.io/badge/tests-571%20passing-2f9e78)
 [![Release](https://img.shields.io/github/v/release/guan4tou2/relay-client?color=8cb0ef)](https://github.com/guan4tou2/relay-client/releases)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -39,7 +39,21 @@ Most tools pick **one** model: either they **intercept per-app traffic** (Proxif
 
 ## Overview
 
-![overview](docs/overview.png)
+### Windows diagnostics and recovery in 1.5.0
+
+Search Settings for DEBUG. Recording is off by default, stops after ten minutes and stays in memory until cleared or restarted. Export the JSON report before closing. Reports include timing, counts and resource use and exclude raw logs, addresses and credentials.
+
+Recovery drafts include only changed names and groups. They are encrypted after a 600 ms pause and expire on read after 24 hours. Interrupting initial Windows encryption setup may make a draft unreadable. Restore damaged settings from Settings Backup. Before downloading an in-app update, the installed build keeps one cached installer when available in the profile's `rollback` directory. Verify its original source and back up settings before manually reinstalling.
+
+### Workspace in 1.4.0
+
+- Press `Ctrl+K` to search and revisit recent items. Search terms stay in memory for the session and can be cleared in Settings.
+- Press `Ctrl+S` to save an editor form. Leaving a modified draft prompts for confirmation.
+- Press `Ctrl+Shift+P` for an aggregate-only privacy view. The mini window button opens an always-on-top summary. Press `Esc` to return. Hiding the workspace leaves the underlying data intact.
+- Reorder overview cards by dragging or using the customization dialog. Drag across a daily chart to select a date range.
+- Settings includes shortcut and sidebar customization. The resource monitor updates every five seconds while expanded and visible.
+
+![RelayClient 1.4.0](docs/workspace-1.4.png)
 
 | Dashboard (multi-route) | Per-app split |
 |---|---|
@@ -146,7 +160,9 @@ Grab the latest from **[Releases](../../releases)**:
 | File | Notes |
 |---|---|
 | `RelayClient-Setup-x.y.z.exe` | Installer — **auto-updates** itself |
-| `RelayClient-Portable-x.y.z.exe` | Single portable exe — no self-update |
+| `RelayClient-Portable-x.y.z.exe` | Standalone EXE with manual updates |
+
+Use Setup for daily use. The portable EXE extracts to a temporary directory on each launch. Both builds default to `%APPDATA%\RelayClient` for the current Windows user's settings. Copying the EXE to another PC leaves settings behind. To update the portable build, quit from the tray before replacing the EXE.
 
 > Unsigned build → Windows SmartScreen may warn on first run: **More info → Run anyway**. The split engine asks for UAC once to create the TUN adapter; everything else runs unprivileged.
 

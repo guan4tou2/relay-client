@@ -21,6 +21,7 @@ const fs = require('fs');
 })();
 
 const config = require('./src/store/config');
+const usage = require('./src/main/usage');
 const platform = require('./src/platform').current;  // 平台差異一律走 adapter，main 不做 process.platform 判斷
 const { state, sleepSync } = require('./src/main/state');
 const log = require('./src/main/log');
@@ -37,25 +38,56 @@ const autostart = require('./src/main/autostart');
 const updater = require('./src/main/updater');
 
 // 全域例外攔截：任何未捕捉錯誤都寫進 crash log（不要讓 app 直接死）。
-process.on('uncaughtException', (err) => log.writeCrashLog('uncaughtException', err));
+let health;
+process.on('uncaughtException', (err) => { health?.record('main-error'); log.writeCrashLog('uncaughtException', err); });
 process.on('unhandledRejection', (reason) => log.writeCrashLog('unhandledRejection', reason));
 
 for (const m of [log, win, systemProxy, servers, routes, launcher, engineMod, ks, rulesets, autostart, updater]) m.registerIpc(ipcMain);
 
-ipcMain.handle('get-settings', () => config.getSettings());
+// Routes and split rules have their own IPC endpoints and can be large.
+function preferences(settings) {
+  const { routes: _routes, split: _split, ...prefs } = settings;
+  return prefs;
+}
+ipcMain.handle('batch-servers', (_, rows) => config.batchServers(rows));
+ipcMain.handle('settings-history', (_, command, options = {}) => {
+  const archive = config.history();
+  if (!archive) throw new Error('設定備份尚未啟用，請確認系統加密服務可用');
+  const { id, mode, label, version } = options;
+  if (command === 'preview') return archive.preview(id);
+  if (command === 'save' && typeof label === 'string' && label.trim()) archive.save(label, true);
+  if (command === 'remove') archive.drop(archive.items.find(i => i.named && i.id === id));
+  if (command === 'restore') {
+    const engine = engineMod.getEngine();
+    if (routes.runningRoutes().length || systemProxy.isEnabled() || launcher.setupLauncher().list().length ||
+        (engine && !['off', 'stopped', 'idle'].includes(engine.state))) {
+      throw new Error('請先停止路由、分流引擎與執行中的實例，再還原設定');
+    }
+    archive.restore(id, mode, version);
+    log.setLogPersistDebug(config.getSettings().logConnections);
+    win.updateTrayMenu();
+  }
+  return archive.list();
+});
+ipcMain.handle('get-settings', () => preferences(config.getSettings()));
 ipcMain.handle('update-settings', (_e, updates) => {
   const before = config.getSettings();
   const saved = config.updateSettings(updates);
+  if (updates && 'logDays' in updates && before.logDays !== saved.logDays) {
+    try { log.pruneLogs(); } catch (e) { addLog('warn', 'system', '已儲存保留期限，紀錄清理失敗', e.message); }
+  }
   if (updates && 'logConnections' in updates) log.setLogPersistDebug(updates.logConnections);
   // 斷線保護的開關與範圍變了 → 防火牆層跟著布防／解除
   const ksKey = st => JSON.stringify([!!st.killSwitch, st.killSwitchScope, st.killSwitchApps || []]);
   if (ksKey(before) !== ksKey(saved)) ks.syncKsFirewall();
-  return saved;
+  return preferences(saved);
 });
 
 // App 版本資訊（誠實版：取代先前假的「檢查更新」按鈕）
 ipcMain.handle('get-app-info', () => ({
   version: app.getVersion(),
+  portable: updater.isPortable(),
+  update: updater.snapshot(),
   electron: process.versions.electron,
   chrome: process.versions.chrome,
   node: process.versions.node,
@@ -98,15 +130,12 @@ function requestQuitViaFile() {
   try { fs.writeFileSync(QUIT_SENTINEL(), String(Date.now())); return true; } catch (e) { return false; }
 }
 function watchQuitSentinel() {
-  try { fs.unlinkSync(QUIT_SENTINEL()); } catch (e) {}   // 開機先清掉上一輪留下的（沒對象的請求）
-  setInterval(() => {
-    try {
-      if (!fs.existsSync(QUIT_SENTINEL())) return;
-      fs.unlinkSync(QUIT_SENTINEL());
-      addLog('info', 'system', '收到結束請求（檔案通道）');
-      app.quit();
-    } catch (e) {}
-  }, 800).unref();
+  const { watchQuitFile } = require('./src/main/quit-watch');
+  const stop = watchQuitFile(QUIT_SENTINEL(), () => {
+    addLog('info', 'system', '收到結束請求（檔案通道）');
+    app.quit();
+  });
+  app.once('will-quit', stop);
 }
 
 const gotSingleInstanceLock = acquireSingleInstanceLock();
@@ -156,9 +185,15 @@ app.whenReady().then(async () => {
   if (config.recoveredFrom()) {
     addLog('error', 'system', '設定檔損毀，已改用預設值重建', `損毀的檔案保留在：${config.recoveredFrom()}`);
   }
+  try { config.beginHistory(path.join(app.getPath('userData'), 'versions')); }
+  catch (e) { addLog('warn', 'system', '設定備份無法啟用', e.message); }
+  try { usage.start(ipcMain, require('./src/store/durable').durableStore(require('electron-store')), addLog); }
+  catch (e) { addLog('warn', 'system', '流量統計無法啟用', e.message); }
+  health = require('./src/main/health').startHealth(require('electron'),state,win,usage,log,config);
+  state.health = health;
   win.createWindow();
   mainMark('window');
-  win.createTray();
+  win.repairTray();
   mainMark('tray');
 
   const settings = config.getSettings();
@@ -194,18 +229,21 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   // minimizeToTray 關閉時：關窗＝結束整個 app（否則視窗被銷毀但行程還在 → 匣點擊會開不出來）。
-  if (!config.getSettings().minimizeToTray) app.quit();
+  if (!config.getSettings().minimizeToTray || !state.tray || state.tray.isDestroyed()) app.quit();
   // 開啟時：保留在系統匣背景執行。
 });
 
 // Electron 不會 await before-quit 的 async handler，所以先擋下結束、把清理做完再真正退出。
 // 特別是要讓 engine.stop() 有時間移除 TUN、systemProxy.disable() 一定要跑到（否則結束後上不了網）。
 app.on('before-quit', (e) => {
-  log.flushLog();                                         // 批次寫入：結束前把還沒落地的行寫完
-  if (state.quitting) return;                              // 第二次進來（清理已完成）→ 放行結束
-  state.quitting = true;
   e.preventDefault();
-  const force = setTimeout(() => app.exit(0), 8000);  // 保險：清理逾時也一定結束
+  if (state.quitting) return;
+  if (!win.allowExit()) { updater.cancelInstall(); return; }
+  health?.clearDraft();
+  usage.flush();
+  log.flushLog();                                         // 批次寫入：結束前把還沒落地的行寫完
+  state.quitting = true;
+  const force = setTimeout(() => app.exit(1), 8000);
   ks.resetKillSwitch();                                  // 重試計時器在清理途中觸發會重新拉起 sing-box
   (async () => {
     // 系統代理最先還原：它是同步的、很快，而且漏掉的代價最大（整台機器上不了網）。
@@ -215,6 +253,15 @@ app.on('before-quit', (e) => {
     // 防火牆層：引擎關了就要拆，否則結束 app 之後受保護的程式永遠連不出去
     try { await ks.disarmFirewall(); } catch (err) {}
     try { await routes.disposeRouteManager(); } catch (err) {}
-  })().finally(() => { clearTimeout(force); app.exit(0); });
+  })().then(() => {
+    clearTimeout(force);
+    health?.finish();
+    updater.finishInstall();
+    app.exit(0);
+  }, err => {
+    clearTimeout(force);
+    log.writeCrashLog('quit',err);
+    app.exit(1);
+  });
 });
 

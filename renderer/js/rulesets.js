@@ -211,13 +211,14 @@ async function applyTemplate(i) {
 }
 
 async function doApplyTemplate(t) {
+  ruleUndo = null;
   state.splitRules = [...state.splitRules, ...t.rules];
   if (t.def) state.splitDefaultTarget = t.def;
   updateSplit();
-  await persistSplit({ rules: state.splitRules, ...(t.def ? { defaultTarget: t.def } : {}) });
+  if (!await persistSplit({ rules: state.splitRules, ...(t.def ? { defaultTarget: t.def } : {}) })) return;
   const need = (t.tags || []).filter(x => !isInstalled(x));
   if (need.length) await installRuleSets(need);
-  flash(`已套用範本「${t.title}」`);
+  flash(`已儲存範本「${t.title}」的規則`);
 }
 
 function renderSplitUac() {

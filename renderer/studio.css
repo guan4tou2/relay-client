@@ -1,0 +1,68 @@
+#app {height:100%}
+#rail {display:flex; flex-direction:column}
+#collapseRail {flex:none}
+#rail #tabseg {display:flex; flex-direction:column; flex:1}
+#rail #tabseg button {margin-top:0;flex:none;position:relative}
+#rail #tabseg [data-tab=settings] {margin-top:auto}
+#tabseg [aria-selected=true]::before {content:"";position:absolute;left:0;width:3px;height:17px;background:var(--accent);border-radius:4px}
+.nav-group {font-weight:600;font-size:11px;color:var(--text3);padding:9px 11px 3px;letter-spacing:.08em}
+@media(max-height:660px){#rail .nav-group {display:none!important}}
+.studio-icon,#showWorkspace,#noticeList button {border:none;cursor:pointer;background:transparent;color:var(--text2);border-radius:8px;padding:7px;-webkit-app-region:no-drag}
+.studio-icon {display:grid;place-items:center;width:30px;height:32px}
+.studio-icon:hover,#showWorkspace:hover,#noticeList button:hover {background:var(--fill2);color:var(--accent)}
+#noticeList button {font-size:12px;color:var(--accent)}
+#noticeList .seen span {color:var(--text2)}
+#recentEvents .rc-item {position:relative}
+#recentEvents .rc-item:not(:last-child)::after {content:"";position:absolute;top:calc(50% + 6px);left:3px;height:calc(100% - 11px);border-left:1px solid var(--sep)}
+#view-home .summary-grid {grid-template-columns:repeat(auto-fit,minmax(min(140px,23%),1fr))}
+.summary-grid [draggable] {cursor:grab}
+.usage-strip,.usage-strip>div {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.usage-strip {justify-content:space-between;padding:12px 17px}
+.usage-strip span,.history button {max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brush {position:absolute;inset:0 auto 0 0;pointer-events:none;background:var(--accent-dim)}
+.trend-area {touch-action:pan-y;user-select:none}
+.settings-find {margin-bottom:12px}
+.settings-find input {width:min(100%,390px)}
+#view-settings .settings-group[hidden],#appearance[hidden],.studio-group>[hidden] {display:none!important}
+.studio-group {margin-top:18px}
+.studio-group details {padding:12px 0;border-bottom:1px solid var(--sep)}
+.studio-group summary,.extras summary,.rc-dialog summary {cursor:pointer;font-weight:600}
+.studio-group details[open] summary,.extras[open] summary {margin-bottom:12px}
+#clearRecent,.extras label {margin-top:12px}
+#navLayout {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:15px}
+.layout-row {margin:6px 0}
+.layout-row label {flex:1}
+.layout-row button {padding:0 7px}
+.layout-row button:disabled {opacity:.4;cursor:default}
+.history {padding:6px}
+.diff {max-height:32vh;overflow:auto;overflow-wrap:anywhere}
+.extras {font-size:12px;color:var(--text2)}
+input.modified {box-shadow:inset 3px 0 var(--accent)}
+button.modified::before {content:"●";margin-right:5px;font-size:9px}
+#ssPanel input[aria-invalid=true] {border-color:var(--red)!important}
+:is(#rdPanel,#ssPanel,#spSheetPanel,#lsPanel)>:last-child {flex:none;position:sticky;bottom:0;background:var(--panel)}
+body.summary-only>:not(#summaryMode) {display:none!important}
+#summaryMode {display:grid;place-items:center;background:var(--bg);height:100%;-webkit-app-region:drag;user-select:none}
+.summary-card {width:min(440px,100%);padding:20px;background:var(--card);border:1px solid var(--sep);border-radius:16px;font-size:14px;font-variant-numeric:tabular-nums}
+.mini .summary-card {height:100%;padding:10px 17px;border-radius:0}
+.summary-card .rc-heading {margin:0 0 10px}
+.summary-actions {display:flex;align-items:center;gap:4px}
+.summary-card strong {font-size:18px;color:var(--accent)}
+#miniDown {color:var(--good)}
+@media(prefers-reduced-motion:no-preference) {
+  #tabseg button,.studio-icon,.rc-tools button {transition:background 150ms,color 100ms}
+  #tabseg [aria-selected=true]::before {animation:studio-in 180ms}
+  .rc-dialog[open] {animation:studio-in 200ms}
+  .summary-card {animation:studio-in 220ms}
+  :is(#rdPanel,#ssPanel,#spSheetPanel,#lsPanel) {animation-duration:250ms!important}
+}
+@keyframes studio-in {from {opacity:0;transform:translateY(3px)} to {opacity:1;transform:none}}
+
+@media (forced-colors:active) {
+  #tabseg [aria-selected=true],.palette [aria-selected=true] {outline:2px solid Highlight;outline-offset:-3px}
+  button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible {outline:2px solid Highlight!important}
+  .rc-box,.summary-card,.rc-tools button {border:1px solid CanvasText}
+  input.modified {border-left:4px solid Highlight!important}
+  [role=switch][aria-checked=true] {outline:2px solid Highlight}
+  [role=switch][aria-checked=true] span {background:Highlight!important}
+}

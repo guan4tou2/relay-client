@@ -1,4 +1,5 @@
-const Store = require('electron-store');
+const {durableStore,parseConfig} = require('./durable');
+const Store = durableStore(require('electron-store'));
 
 const DEFAULT_SETTINGS = {
   httpPort: 10808,
@@ -26,6 +27,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const STORE_OPTS = {
+  deserialize:parseConfig,
   defaults: {
     servers: [],
     activeServerId: null,
@@ -52,6 +54,37 @@ function openStore() {
   }
 }
 const store = openStore();
+let versions;
+function beginHistory(dir) {
+  if (!cipher) return;
+  const History = require('./history');
+  versions = new History(dir, cipher, () => store.store, data => { store.store = data; });
+}
+function change(label, fn) {
+  if (versions) versions.change(label, fn);
+  else fn();
+}
+function batchServers(rows) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error('沒有選取伺服器');
+  const updates = new Map(rows.map(row => [row.id, row]));
+  const servers = rawServers().map(server => {
+    const row = updates.get(server.id);
+    if (!row) return server;
+    updates.delete(server.id);
+    const next = { ...server };
+    for (const key of ['group', 'name', 'note']) {
+      if (typeof row[key] === 'string') next[key] = row[key].trim().slice(0, key === 'note' ? 500 : 100);
+    }
+    if (typeof row.favorite === 'boolean') next.favorite = row.favorite;
+    return next;
+  });
+  if (updates.size) throw new Error('清單已更新，請重新選取');
+  change('批次修改伺服器', () => store.set('servers', servers));
+  return getServers();
+}
+module.exports.beginHistory = beginHistory;
+module.exports.history = () => versions;
+module.exports.batchServers = batchServers;
 
 // ===== 密碼加密（safeStorage）=====
 // config.js 不直接 require electron（單元測試不跑 electron）；main.js 在 app ready 後
@@ -115,7 +148,7 @@ function addServer(server) {
   server.createdAt = Date.now();
   if (!server.type) server.type = 'socks5';
   servers.push(sealServer(server));
-  store.set('servers', servers);
+  change('新增伺服器', () => store.set('servers', servers));
   return server;
 }
 
@@ -129,16 +162,21 @@ function updateServer(id, updates) {
   const patch = { ...updates };
   if ('password' in patch) patch.password = keepOrSeal(patch.password, servers[idx].password);
   servers[idx] = { ...servers[idx], ...patch, id };
-  store.set('servers', servers);
+  const write = () => store.set('servers', servers);
+  if (Object.keys(patch).every(k => ['latency', 'lastTest', 'status', 'lastError'].includes(k))) write();
+  else change('編輯伺服器', write);
   return openServer(servers[idx]);
 }
 
 function deleteServer(id) {
   const servers = rawServers().filter(s => s.id !== id);
-  store.set('servers', servers);
-  if (store.get('activeServerId') === id) {
-    store.set('activeServerId', null);
-  }
+  const settings = getSettings();
+  settings.routes = (settings.routes || []).map(r => ({ ...r, hops: r.hops.filter(h => h !== id) }));
+  const activeServerId = getActiveServerId() === id ? null : getActiveServerId();
+  change('刪除伺服器及路由引用', () => {
+    if (store.store) store.set({ servers, settings: { ...DEFAULT_SETTINGS, ...settings }, activeServerId });
+    else { store.set('servers', servers); store.set('settings', settings); store.set('activeServerId', activeServerId); }
+  });
 }
 
 function getActiveServerId() {
@@ -157,7 +195,8 @@ function getSettings() {
 
 function updateSettings(updates) {
   const settings = { ...getSettings(), ...updates };
-  store.set('settings', settings);
+  const label = 'split' in updates ? '分流設定' : 'routes' in updates ? '路由設定' : '偏好設定';
+  change(label, () => store.set('settings', settings));
   return settings;
 }
 
@@ -258,7 +297,7 @@ function saveCreds(list) {
     const id = str(c.id, 64) || 'c' + Date.now() + Math.random().toString(36).slice(2, 6);
     return { id, name: str(c.name, 200), user: str(c.user), pass: keepOrSeal(str(c.pass), stored.get(id)), note: str(c.note) };
   });
-  store.set('creds', clean);
+  change('憑證設定', () => store.set('creds', clean));
   return getCreds();
 }
 

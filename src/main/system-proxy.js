@@ -63,8 +63,13 @@ function resolveSystemProxyPort(requested) {
 
 // 系統代理狀態變了就告訴視窗一聲。少了這個，從系統匣切換之後主視窗的開關
 // 還停在舊狀態，使用者看到的跟實際的不一樣。
+function proxySnapshot() {
+  const route = systemProxyEnabled && routes.runningRoutes().find(r => r.localPort === systemProxyTargetPort);
+  return { enabled: systemProxyEnabled, systemProxyEnabled, targetPort: systemProxyTargetPort,
+    routeId: route ? route.id : null, routeName: route ? config.getRoutes().find(r => r.id === route.id)?.label : null };
+}
 function sendSystemProxyState(notice) {
-  send('system-proxy', { enabled: systemProxyEnabled, ...(notice ? { notice } : {}) });
+  send('system-proxy', { ...proxySnapshot(), ...(notice ? { notice } : {}) });
 }
 
 const isEnabled = () => systemProxyEnabled;
@@ -101,13 +106,14 @@ function restoreSystemProxy() {
 }
 
 function registerIpc(ipcMain) {
+  ipcMain.handle('get-system-proxy', proxySnapshot);
   ipcMain.handle('toggle-system-proxy', (_e, enable, port) => {
     try {
       if (enable) {
-        // 只接受「正在跑的路由」的埠：這個值會寫進系統設定（Windows 還是拼進 reg 指令），
-        // 而且指到沒人在聽的埠整台機器就上不了網。不合的一律改用自己挑的那條。
         const target = resolveSystemProxyPort(port);
-        if (!target) return { systemProxyEnabled, error: '沒有路由在跑' };
+        if (!target || (port != null && target !== Number(port))) {
+          return { ...proxySnapshot(), error: '指定路由未執行，請先啟動路由' };
+        }
         systemProxy.enable(target);
         systemProxyEnabled = true;
         systemProxyTargetPort = target;
@@ -118,12 +124,12 @@ function registerIpc(ipcMain) {
       }
     } catch (e) {
       addLog('error', 'win-proxy', `切換系統代理失敗：${e.message}`);
-      return { systemProxyEnabled, error: e.message };
+      return { ...proxySnapshot(), error: e.message };
     } finally {
       sendSystemProxyState();
       win.updateTrayMenu();
     }
-    return { systemProxyEnabled };
+    return proxySnapshot();
   });
 }
 

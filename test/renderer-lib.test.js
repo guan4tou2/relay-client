@@ -5,11 +5,11 @@ const vm = require('vm');
 // lib.js 在畫面裡是一般 <script>（最外層宣告是全域的），沒有 module.exports。
 // 這裡用 vm 照樣執行一次，最後一個運算式把要測的名字收成物件回傳。
 const NAMES = ['esc', 'fmtBytes', 'validPortStr', 'validPortSpec', 'validIpOrCidr', 'testFailReason',
-  'fmtAge', 'thinSeries', 'splitVals', 'parseImportFile', 'normalizeImportedRoute'];
+  'fmtAge', 'TrafficHistory', 'splitVals', 'parseImportFile', 'normalizeImportedRoute'];
 const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'js', 'lib.js'), 'utf8');
 const {
   esc, fmtBytes, validPortStr, validPortSpec, validIpOrCidr, testFailReason,
-  fmtAge, thinSeries, splitVals, parseImportFile, normalizeImportedRoute,
+  fmtAge, TrafficHistory, splitVals, parseImportFile, normalizeImportedRoute,
 } = vm.runInNewContext(`${src}\n;({ ${NAMES.join(', ')} })`, { URL, Map, Set });
 
 // renderer/js/lib.js：畫面端不碰 DOM 的純邏輯。以前埋在 4000 行的 renderer.js 裡，完全沒有測試。
@@ -85,15 +85,36 @@ describe('fmtAge', () => {
   });
 });
 
-describe('thinSeries（速率圖降採樣）', () => {
-  test('點數不超過上限就原樣回傳', () => {
-    const pts = [{ down: 1, up: 2 }];
-    expect(thinSeries(pts, 10)).toBe(pts);
+describe('TrafficHistory（速率圖降採樣）', () => {
+  test('跨越環形緩衝終點時補零，長時間睡眠釋放整個陣列', () => {
+    const h = new TrafficHistory(5);
+    [1,2,3,4].forEach(n=>h.add(n,n));
+    h.addSilence(3);
+    expect(h.recent(5).map(p=>p.up)).toEqual([3,4,0,0,0]);
+    h.addSilence(100000);
+    expect(h.values).toBeNull();
+    h.add(2,4);
+    expect(h.recent(5).map(p=>p.down)).toEqual([0,0,0,0,4]);
   });
-  test('壓縮成 n 點，每桶取最大值 —— 突波不會被平均掉', () => {
-    const pts = Array.from({ length: 1000 }, () => ({ down: 0, up: 0 }));
-    pts[517] = { down: 999, up: 5 };
-    const out = thinSeries(pts, 280);
+  test('尚未填滿時保留原始值與順序', () => {
+    const history = new TrafficHistory(10);
+    history.add(2, 1);
+    expect(history.recent(10)).toEqual([{ up: 2, down: 1 }]);
+  });
+  test('全段無流量會釋放記憶體，重新取樣仍保留時間順序', () => {
+    const history = new TrafficHistory(3);
+    history.add(5, 2);
+    expect(history.values.byteLength).toBe(48);
+    for (let i = 0; i < 3; i++) history.add(0, 0);
+    expect(history.values).toBeNull();
+    history.add(0, 8);
+    expect(history.recent(3).map(p => p.down)).toEqual([0, 0, 8]);
+  });
+  test('壓縮成 n 點，各桶保留雙向峰值', () => {
+    const history = new TrafficHistory(1000);
+    for (let i = 0; i < 1300; i++) history.add(i === 516 ? 50 : 0, i === 517 ? 999 : 0);
+    const out = history.recent(1000, 280);
+    expect(Math.max(...out.map(p => p.up))).toBe(50);
     expect(out).toHaveLength(280);
     expect(Math.max(...out.map(p => p.down))).toBe(999);
   });

@@ -3,6 +3,7 @@
 const state = {
   mainWindow: null,
   tray: null,
+  health: null,
   quitting: false,   // before-quit 清理中：計時器、exit 事件都不該再拉起任何東西
 };
 

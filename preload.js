@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  history: (command, options) => ipcRenderer.invoke('settings-history', command, options),
+  batchServers: rows => ipcRenderer.invoke('batch-servers', rows),
+  usage: () => ipcRenderer.invoke('usage-read'),
+  retainUsage: days => ipcRenderer.invoke('usage-retain', days),
   // Servers
   getServers: () => ipcRenderer.invoke('get-servers'),
   addServer: (server) => ipcRenderer.invoke('add-server', server),
@@ -12,6 +16,7 @@ contextBridge.exposeInMainWorld('api', {
   saveCreds: (list) => ipcRenderer.invoke('save-creds', list),
 
   // System proxy
+  getSystemProxy: () => ipcRenderer.invoke('get-system-proxy'),
   toggleSystemProxy: (enable, port) => ipcRenderer.invoke('toggle-system-proxy', enable, port),
   // 系統代理也可能從系統匣被切換，視窗要跟著更新，否則畫面上的開關會跟實際不一致
   onSystemProxy: (callback) => {
@@ -116,13 +121,35 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('route-status', listener);
   },
   onRouteStats: (callback) => {
-    const listener = (_event, stats) => callback(stats);
+    const listener = (_event, stats) => Array.isArray(stats) ? stats.forEach(s => callback(s)) : callback(stats);
     ipcRenderer.on('route-stats', listener);
     return () => ipcRenderer.removeListener('route-stats', listener);
   },
 
   // Window controls
+  health: action=>ipcRenderer.invoke('desktop-health',action),
+  recoveryDraft: data=>ipcRenderer.invoke('workspace-draft',data),
+  repairTray: ()=>ipcRenderer.invoke('repair-tray'),
+  previousInstaller: ()=>ipcRenderer.invoke('previous-installer'),
+  onMemoryPressure: callback=>{
+    const handle = ()=>callback();
+    ipcRenderer.on('desktop-memory-pressure',handle);
+    return ()=>ipcRenderer.removeListener('desktop-memory-pressure',handle);
+  },
+  onDesktopResume: callback => {
+    const handle = (_, gap) => callback(gap);
+    ipcRenderer.on('desktop-resumed', handle);
+    return () => ipcRenderer.removeListener('desktop-resumed', handle);
+  },
+  onMaximized: callback => {
+    const handle = (_, maximized) => callback(maximized);
+    ipcRenderer.on('window-maximized', handle);
+    return () => ipcRenderer.removeListener('window-maximized', handle);
+  },
   windowMinimize: () => ipcRenderer.invoke('window-minimize'),
   windowMaximize: () => ipcRenderer.invoke('window-maximize'),
+  setMini: on => ipcRenderer.invoke('window-mini', on),
+  editorDirty: on => ipcRenderer.send('editor-dirty', on),
+  resources: () => ipcRenderer.invoke('app-resources'),
   windowClose: () => ipcRenderer.invoke('window-close'),
 });

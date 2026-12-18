@@ -34,8 +34,15 @@ class RouteManager extends EventEmitter {
   async stop(routeId) {
     const entry = this.running.get(routeId);
     if (!entry) return false;
-    this.running.delete(routeId);
-    await entry.relay.stop();
+    if (entry.stopping) return entry.stopping;
+    entry.stopping = this._stopEntry(routeId, entry);
+    return entry.stopping;
+  }
+
+  async _stopEntry(routeId, entry) {
+    try { await entry.relay.stop(); }
+    catch (e) { entry.stopping = null; throw e; }
+    if (this.running.get(routeId) === entry) this.running.delete(routeId);
     this.emit('stopped', routeId);
     return true;
   }
@@ -121,6 +128,7 @@ function normalizeRouteDef(route) {
     kind: route.kind,
     hops,
     enabled: route.enabled !== false,
+    ...(route.autoStart === false ? { autoStart: false } : {}),
   };
 }
 

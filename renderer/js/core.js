@@ -39,17 +39,17 @@ let logSeq = 0;
 const state = {
   theme: 'light', themeMode: '系統', tab: 'dashboard', sel: null,
   servers: [], routes: [], sessions: {},
-  sys: false, sysHintSeen: false, range: '60 秒', copied: false, toast: '', banner: '',
-  routeSheet: false, routeEditing: null, draft: { label: '', localPort: '10808', kind: 'socks5', hops: [], enabled: true },
-  srvSheet: false, srvEditing: null, proto: 'socks5', authOpen: false, showPass: false, credPick: '', _form: { name: '', host: '', port: '', note: '', user: '', pass: '' },
+  sys: false, sysPort: null, sysRoute: null, sysBusy: false, sysHintSeen: false, range: '60 秒', copied: false, toast: '', banner: '',
+  routeSheet: false, routeEditing: null, draft: { label: '', localPort: '10808', kind: 'socks5', hops: [], enabled: true, autoStart: true },
+  srvSheet: false, srvEditing: null, proto: 'socks5', authOpen: false, showPass: false, credPick: '', _form: { name: '', host: '', port: '', note: '', group: '', user: '', pass: '' },
   menu: null, level: 'all', search: '', expanded: {}, logs: [],
   creds: [],   // 開機後由 loadCreds() 從主行程載入（密碼在主行程加密存放）
   credEdit: null, cdraft: { name: '', user: '', pass: '', note: '' },
-  pendingRouteDel: null, pendingSrvDel: null, pendingCredDel: null, pendingLogClear: false,
+  pendingLogClear: false,
   srvBusy: false, routeBusy: false, bootLaunch: false, alert: null,
   killswitch: { tripped: false, reason: '', blocking: false },
   update: { status: 'idle', version: '', percent: 0 },
-  settings: { httpPort: 10808, socksPort: 10809, minimizeToTray: true, autoConnect: false, autoStartRoutes: true, testTarget: null },
+  settings: { logDays: 0, httpPort: 10808, socksPort: 10809, minimizeToTray: true, autoConnect: false, autoStartRoutes: true, testTarget: null },
   // ---- 分流（split routing）狀態 ----
   splitRules: [], splitDefaultTarget: 'direct', splitUdp: false,
   splitMode: 'rule', splitGlobalTarget: null, splitLanDirect: true,
@@ -59,7 +59,7 @@ const state = {
   splitSimHost: '', splitSimExe: '', splitSim: null, splitHitId: null, splitSimOpen: false,
   ksAlertOpen: false,
   splitDraft: { name: '', when: {}, target: 'direct', error: '' }, splitOpenConds: {},
-  splitPendingDel: null, splitDrag: null, splitUac: false, splitUacSeen: false,
+  splitDrag: null, splitUac: false, splitUacSeen: false,
   setsBusy: null, setsPendingDel: null,
   browser: null,   // { name, path }；找不到 Chrome/Edge 時為 null
   browsers: [],        // [{ name, found }]
@@ -68,11 +68,8 @@ const state = {
 };
 
 // ------- session 小工具 -------
-const sTimers = {};
 function setSes(id, patch) { state.sessions[id] = { ...(state.sessions[id] || {}), ...patch }; }
 function dropSes(id) { delete state.sessions[id]; }
-function sTimeout(id, fn, ms) { (sTimers[id] = sTimers[id] || []).push(setTimeout(fn, ms)); }
-function clearSTimers(id) { (sTimers[id] || []).forEach(clearTimeout); sTimers[id] = []; }
 const ses = id => state.sessions[id] || {};
 const curRoute = () => state.routes.find(r => r.id === state.sel);
 const runningRouteIds = () => state.routes.filter(r => ses(r.id).status === 'running').map(r => r.id);
@@ -86,10 +83,13 @@ const segCss = on => `font-weight:${on ? 600 : 500};background:${on ? 'var(--pan
 const anyOverlayOpen = () => !!(state.routeSheet || state.srvSheet || state.splitSheet || state.launchSheet
   || state.splitUac || state.alert || (state.killswitch && state.killswitch.tripped));
 function closeAllSheets() {
+  if (!discardDraft()) return false;
+  if (state.credEdit) $('cdCancel')?.click();
   if (state.routeSheet) closeRouteSheet();
   if (state.srvSheet) closeSrvSheet();
   if (state.splitSheet) closeSplitSheet();
   if (state.launchSheet) closeLaunchSheet();
+  return true;
 }
 
 // =====================================================================================
@@ -210,8 +210,11 @@ function initDialogFocus() {
   }, true);
 }
 
-// 任一 session 狀態轉變後的統一刷新（不在 300ms tick 呼叫，避免 sidebar dotBeat 每 tick 重置）
+// 任一 session 狀態轉變後的統一刷新
 function afterStatusChange() {
+  scheduleRates();
+  queueHomeMetrics();
+  if (state.tab === 'home' && $('homeRoutes')) $('homeRoutes').innerHTML = homeRoutes();
   renderSidebar();
   syncTitlebar();
   if (state.tab === 'dashboard' && state.routes.length && state.sel) updateDashboard();

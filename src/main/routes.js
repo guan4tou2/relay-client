@@ -75,14 +75,29 @@ function createRouteManager() {
   return rm;
 }
 
+// Keep only the latest cumulative counters per route in a short IPC window.
+const pendingStats = new Map();
+let statsFlush;
+function queueStats(routeId, stats) {
+  pendingStats.set(routeId, { routeId, ...stats });
+  if (statsFlush) return;
+  statsFlush = setTimeout(() => {
+    statsFlush = null;
+    if (pendingStats.size) send('route-stats', [...pendingStats.values()]);
+    pendingStats.clear();
+  }, 40);
+  statsFlush.unref();
+}
+
 function setupRouteManager() {
   if (routeManager) return;
   routeManager = createRouteManager();
+  require('./usage').attach(routeManager);
   routeManager.on('log', (routeId, level, msg, detail) => addLog(level, `route:${routeId}`, msg, detail));
   routeManager.on('error', (routeId, err) => addLog('error', `route:${routeId}`, err.message));
-  routeManager.on('stats', (routeId, stats) => send('route-stats', { routeId, ...stats }));
+  routeManager.on('stats', queueStats);
   routeManager.on('started', () => sendRouteStatus());
-  routeManager.on('stopped', () => sendRouteStatus());
+  routeManager.on('stopped', id => { pendingStats.delete(id); sendRouteStatus(); });
 }
 
 // 結束 app 時：先把路由都停掉（socket 收乾淨），再收掉中繼行程
@@ -95,7 +110,7 @@ async function applyRoutes() {
   setupRouteManager();
   await routeManager.stopAll(); // 乾淨重來，便於重新做埠衝突檢查
 
-  const enabled = config.getRoutes().filter(r => r.enabled !== false);
+  const enabled = config.getRoutes().filter(r => r.enabled !== false && r.autoStart !== false);
 
   // 先解析路由並剔除無跳點者（不算衝突，僅記錄）
   const resolved = [];
@@ -156,7 +171,7 @@ async function ensureSplitRoutesStarted() {
   ).filter(t => t && t !== 'direct' && t !== 'block'));
   for (const rid of wanted) {
     const def = config.getRoutes().find(r => r.id === rid);
-    if (def && !routeManager.isRunning(rid)) {
+    if (def && def.enabled !== false && !routeManager.isRunning(rid)) {
       const rr = resolveRoute(def);
       if (rr.hops.length && await checkPortFree(rr.localPort)) { try { await routeManager.start(rr); } catch (e) {} }
     }
@@ -173,6 +188,7 @@ function registerIpc(ipcMain) {
     setupRouteManager();
     const def = config.getRoutes().find(r => r.id === id);
     if (!def) return { ok: false, error: 'route not found' };
+    if (def.enabled === false) return { ok: false, error: '請先在編輯路由中啟用此路由' };
     const r = resolveRoute(def);
     if (r.hops.length === 0) {
       return { ok: false, conflict: { kind: 'nohop', title: '路由缺少跳點', body: `「${def.label || id}」沒有任何上游跳點，無法建立連線。請至少加入一個伺服器作為出口。` } };
@@ -192,7 +208,7 @@ function registerIpc(ipcMain) {
       return { ok: true, status: routeManager.status() };
     } catch (e) {
       return { ok: false, conflict: { kind: 'conflict', title: '啟動失敗', body: `端口 ${r.localPort}：${e.message}` } };
-    }
+    } finally { systemProxy.reconcileSystemProxy(); }
   });
 
   ipcMain.handle('route-stop', async (_e, id) => {
@@ -206,6 +222,7 @@ function registerIpc(ipcMain) {
   ipcMain.handle('save-route', (_e, input) => {
     const route = RouteManager.normalizeRouteDef(input);
     const routes = config.getRoutes();
+    if (routes.some(r => r.id !== route.id && Number(r.localPort) === route.localPort)) throw new Error('本地端口已被其他路由使用');
     const i = routes.findIndex(r => r.id === route.id);
     if (i >= 0) routes[i] = route; else routes.push(route);
     config.setRoutes(routes);
@@ -213,19 +230,54 @@ function registerIpc(ipcMain) {
   });
 
   ipcMain.handle('delete-route', async (_e, id, opts) => {
+    const checkReferences = () => {
+      const sp = config.getSplit(), settings = config.getSettings();
+      const detour = settings.rulesetDetourRouteId === id;
+      const referenced = sp.rules.some(r => r.target === id) || sp.defaultTarget === id || (sp.globalTarget === id && (sp.mode === 'global' || !opts?.clearInactiveGlobal));
+      const replacement = opts?.replacement;
+      if ((referenced || detour) && (!replacement || replacement === id ||
+          !config.getRoutes().some(r => r.id === replacement && r.enabled !== false)))
+        throw new Error('請先移轉分流規則、預設及全域走向');
+      if (launcher.setupLauncher().list().some(i => i.routeId === id)) throw new Error('請先關閉使用此路由的瀏覽器實例');
+      return { sp, replacement, detour, referenced };
+    };
+    checkReferences();
     if (routeManager) await routeManager.stop(id);
     systemProxy.reconcileSystemProxy();
-    config.setRoutes(config.getRoutes().filter(r => r.id !== id));
+    const { sp, replacement, referenced, detour } = checkReferences();
+    const moved = referenced || sp.globalTarget === id;
+    const split = moved ? { ...sp,
+      rules: sp.rules.map(r => r.target === id ? { ...r, target: replacement } : r),
+      defaultTarget: sp.defaultTarget === id ? replacement : sp.defaultTarget,
+      globalTarget: sp.globalTarget === id ? (sp.mode === 'global' ? replacement : null) : sp.globalTarget
+    } : sp;
+    // One store commit for the route, rule targets and download preference.
+    config.updateSettings({ routes: config.getRoutes().filter(r => r.id !== id),
+      ...(moved ? { split } : {}), ...(detour ? { rulesetDetourRouteId: replacement } : {}) });
+    const result = { routes: config.getRoutes(), split, detour: config.getSettings().rulesetDetourRouteId };
+    if (referenced) {
+      try {
+        const outcome = await require('./engine').reloadEngineIfRunning();
+        if (outcome && !outcome.ok) throw new Error(outcome.error || '引擎未套用');
+      } catch (e) {
+        sendRouteStatus();
+        return { ...result, engineError: e.message, warning: '已移轉設定，分流未套用，已保留瀏覽器資料' };
+      }
+    }
     // 這條路由的瀏覽器 profile（cookie / 登入狀態）。MERGE §4：要問過才能刪，
     // 不問就刪等於連帶把使用者在那個視窗裡的登入狀態一起清掉。
-    if (opts && opts.keepProfile) { sendRouteStatus(); return config.getRoutes(); }
+    if (opts && opts.keepProfile) { sendRouteStatus(); return result; }
     try {
       if (!RouteManager.isValidRouteId(id)) throw new Error(`路由 id 不合法，不清除 profile：${String(id).slice(0, 80)}`);
       const dir = launcher.setupLauncher().profileDir(id);
-      if (fs.existsSync(dir)) { fs.rmSync(dir, { recursive: true, force: true }); addLog('info', 'launch', `已清除路由 ${id} 的瀏覽器 profile`); }
-    } catch (e) { addLog('warn', 'launch', `清除瀏覽器 profile 失敗：${e.message}`); }
+      if (fs.existsSync(dir)) { await fs.promises.rm(dir, { recursive: true, force: true }); addLog('info', 'launch', `已清除路由 ${id} 的瀏覽器 profile`); }
+    } catch (e) {
+      addLog('warn', 'launch', e.message);
+      sendRouteStatus();
+      return { ...result, warning: '路由已刪除，瀏覽器資料清除失敗。請關閉相關視窗後檢查資料夾。' };
+    }
     sendRouteStatus();
-    return config.getRoutes();
+    return result;
   });
 }
 

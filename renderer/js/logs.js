@@ -23,6 +23,7 @@ function buildLogs() {
       </div>
       <div id="logList" style="flex:1;background:var(--card);border:1px solid var(--sep);border-radius:16px;overflow-y:auto;user-select:text"></div>
     </div>`;
+  logTools();
   $('logSearch').addEventListener('input', e => { state.search = e.target.value; renderLogList(); });
   $('logOpen').onclick = async () => { const r = await window.api.openLogsFolder(); if (!(r && r.ok)) flash('開啟紀錄檔失敗：' + ((r && r.error) || '未知'), 'var(--red)'); };
   $('logCopy').onclick = () => copyLogs();
@@ -30,7 +31,7 @@ function buildLogs() {
   renderLevelSeg();
 }
 
-// 清除的是磁碟上的紀錄檔，救不回來 —— 照 app 其他刪除的做法：再按一次才真的清
+// 清除本次工作階段的畫面紀錄。檔案保留期限由設定頁管理。
 function clearLogsRow() {
   const b = $('logClear'); if (!b) return;
   // 待確認時要換成 hvRed：hvFill2 的 hover 是灰底，會把紅色的確認狀態蓋掉
@@ -53,7 +54,7 @@ function clearLogsRow() {
   clearTimeout(state._logClearT);
   state.pendingLogClear = false;
   paint(b, false);
-  window.api.clearLogs().then(() => { state.logs = []; renderLogList(); flash('已清除紀錄'); })
+  window.api.clearLogs().then(() => { state.logs = []; renderLogList(); flash('已清除畫面紀錄，磁碟檔案仍依設定保留'); })
     .catch(e => flash('清除紀錄失敗：' + (e && e.message || e), 'var(--red)'));
 }
 
@@ -94,9 +95,14 @@ function logTime(l) {
 // 篩選條件以前在 renderLogList 跟 copyLogs 各寫了一次同樣的長字串 —— 改一邊就會漏掉另一邊。
 function logPasses(l) {
   const S = state;
+  const from = $('logFrom')?.value, to = $('logTo')?.value;
+  if (from || to) {
+    const day = dateKey(l.time || l.t);
+    if ((from && day < from) || (to && day > to)) return false;
+  }
   return (S.level === 'all' || l.level === S.level)
     && !(hideDebug() && l.level === 'debug' && S.level !== 'debug')
-    && (!S.search || `${l.message} ${l.detail || ''} ${l.source}`.toLowerCase().includes(S.search.toLowerCase()));
+    && (!S.search || S.search.toLowerCase().trim().split(/\s+/).every(word => `${l.message} ${l.detail || ''} ${l.source}`.toLowerCase().includes(word)));
 }
 const logShown = () => state.logs.filter(logPasses);
 
@@ -174,7 +180,12 @@ function toggleLogRow(id) {
 // 每次都把捲動位置歸零，所以有流量的時候根本捲不動，那個設定也從來沒有人讀。
 const logAtBottom = (list) => list.scrollHeight - list.scrollTop - list.clientHeight < 40;
 function logStickBottom(list, wasBottom) {
-  if (localStorage.getItem('sw_scroll') !== '0' && wasBottom) list.scrollTop = list.scrollHeight;
+  if (!pauseLog && localStorage.getItem('sw_scroll') !== '0' && wasBottom) list.scrollTop = list.scrollHeight;
+}
+
+function releaseLogRows() {
+  logView = null;
+  $('logList')?.replaceChildren();
 }
 
 function renderLogList() {
@@ -182,7 +193,7 @@ function renderLogList() {
   if (!list) return;
   bindLogList(list);
   const wasBottom = logAtBottom(list);
-  const shown = logShown();
+  const shown = groupedLogRows(logShown());
   logView = null;
   if (shown.length === 0) {
     list.innerHTML = `<div style="padding:60px 20px;text-align:center;color:var(--text3);font-size:12.5px">沒有符合的紀錄</div>`;
@@ -212,7 +223,7 @@ function renderLogList() {
 function appendLogRows() {
   const list = $('logList');
   if (!list) return;
-  if (!logView || logView.list !== list || logView.sig !== logSig()) { renderLogList(); return; }
+  if (mergeLog || !logView || logView.list !== list || logView.sig !== logSig()) { renderLogList(); return; }
   const S = state;
   const wasBottom = logAtBottom(list);
 
@@ -252,7 +263,7 @@ function appendLogRows() {
 }
 
 function copyLogs() {
-  const shown = logShown();
+  const shown = groupedLogRows(logShown());
   const text = shown.map(l => `[${logTime(l)}] [${(l.level || '').toUpperCase()}] [${l.source}] ${l.message}${l.detail ? ' ' + l.detail : ''}`).join('\n');
   copyText(text, '已複製紀錄');
 }

@@ -7,51 +7,131 @@
 // =====================================================================================
 // 各欄 min-width 加左右 padding 的總和。預設視窗 900px 只給內容區 583px，所以這個值
 // 必須低於它，否則常態就會出現橫向捲軸；低於此寬度才讓表格橫向捲動，不讓欄位被擠沒。
-const SRV_MINW = 84 + 150 + 58 + 66 + 104 + 90 + 32;
+const SRV_MINW = 51 + 84 + 150 + 58 + 66 + 104 + 90 + 32;
 
 function renderServers() {
-  const rows = state.servers.map(s => {
-    const pend = state.pendingSrvDel === s.id;
+  const focused = document.activeElement === $('srvSearch') && !!$('srvSearch');
+  const cursor = focused && $('srvSearch').selectionStart;
+  const groups = [...new Set(state.servers.map(s => s.group).filter(Boolean))].sort();
+  if (!groups.includes(serverView.group)) serverView.group = '';
+  const query = serverView.q.toLowerCase();
+  const list = state.servers.filter(s =>
+    (!serverView.group || s.group === serverView.group) && (!serverView.stars || s.favorite) &&
+    (!query || [s.name, s.host, s.group, s.note, s.type].join(' ').toLowerCase().includes(query)));
+  const score = s => s.latency >= 0 && s.latency != null ? s.latency : s.latency < 0 ? Infinity : 1e9;
+  if (serverView.sort === '名稱') list.sort((a, b) => (a.name || a.host).localeCompare(b.name || b.host));
+  if (serverView.sort === '延遲') list.sort((a, b) => score(a) - score(b));
+  if (serverView.sort === '狀態') list.sort((a, b) => String(a.status || 'unknown').localeCompare(b.status || 'unknown'));
+  const refs = new Map();
+  for (const route of state.routes) for (const id of new Set(route.hops)) {
+    if (!refs.has(id)) refs.set(id, []);
+    refs.get(id).push(route.label);
+  }
+  const pageSize = 60, pageCount = Math.max(1, Math.ceil(list.length / pageSize));
+  serverView.page = Math.min(pageCount - 1, serverView.page);
+  const first = serverView.page * pageSize;
+  const rows = list.slice(first, first + pageSize).map(s => {
     const lat = s.latency;
     const why = lat < 0 ? testFailReason(s.lastError) : '';
-    const tText = lat == null ? '未測試' : lat < 0 ? (why ? '失敗 · ' + why : '測試失敗') : '成功 · ' + lat + 'ms';
+    const tText = testingServers.has(s.id) ? '測試中…' : lat == null ? '未測試' : lat < 0 ? (why ? '失敗 · ' + why : '測試失敗') : '成功 · ' + lat + 'ms';
     const authIcon = sUser(s) ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>' : '';
-    const delIcon = pend
-      ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"></path></svg>'
-      : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>';
+    const delIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>';
     const addr = `${s.host}:${s.port}`;
     const nm = esc(s.name || '未命名');
-    return `<div class="hvFill2" style="display:flex;align-items:center;padding:11px 16px;border-bottom:1px solid var(--sep);font-size:12.5px;min-width:${SRV_MINW}px">
-      <span title="${nm}" style="flex:1 1 0;min-width:84px;max-width:220px;font-weight:600;padding-right:10px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nm}</span>
+    return `<div class="hvFill2" data-server="${esc(s.id)}" draggable="true" style="display:flex;align-items:center;padding:11px 16px;border-bottom:1px solid var(--sep);font-size:12.5px;min-width:${SRV_MINW}px">
+      <input type="checkbox" aria-label="選取 ${nm}" data-pick="${esc(s.id)}">
+      <button class="rc-star" data-star="${esc(s.id)}" aria-pressed="${!!s.favorite}" title="收藏伺服器">${s.favorite ? '★' : '☆'}</button>
+      <span title="${nm} · ${esc((refs.get(s.id) || []).join('、') || '尚未使用')}" style="flex:1 1 0;min-width:84px;max-width:220px;font-weight:600;padding-right:10px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nm}<small class="rc-sub">${esc(s.group || '未分組')} · ${refs.get(s.id)?.length || 0} 路由</small></span>
       <button class="hvFill" data-scopy="${esc(addr)}" title="點擊複製位址 ${esc(addr)}" style="flex:1.9 1 0;min-width:150px;max-width:260px;font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-size:12.5px;color:var(--text2);padding:4px 10px 4px 0;border:none;border-radius:6px;background:transparent;text-align:left;cursor:pointer;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(addr)}</button>
       <span style="width:58px;flex-shrink:0"><span${s.tlsInsecure && sProto(s) === 'https' ? ' data-tip="不驗證代理的憑證：帳號密碼可能被攔截。可在編輯伺服器時關閉「略過憑證驗證」" aria-label="HTTPS，不驗證憑證"' : ''} style="font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:2px 6px;border-radius:5px;background:var(--fill2);color:${s.tlsInsecure && sProto(s) === 'https' ? 'var(--amber)' : 'var(--text2)'};${s.tlsInsecure && sProto(s) === 'https' ? 'box-shadow:inset 0 0 0 1px var(--amber);' : ''}white-space:nowrap">${PROTO[sProto(s)].label}</span></span>
       <span style="width:66px;flex-shrink:0;padding-right:8px;box-sizing:border-box;color:var(--text2);display:flex;align-items:center;gap:5px;white-space:nowrap">${authIcon}${sUser(s) ? '已設定' : '無'}</span>
-      <span style="flex:1 1 0;min-width:104px;padding-right:12px;box-sizing:border-box;font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;color:${testColor(lat)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis"${lat < 0 && s.lastError ? ` data-tip="${esc(s.lastError)}"` : ''}>${esc(tText)}</span>
+      <span style="flex:1 1 0;min-width:104px;padding-right:12px;box-sizing:border-box;font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;color:${testColor(lat)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis"${lat < 0 && s.lastError ? ` data-tip="${esc(s.lastError)}"` : ''}>${esc(tText)}<small class="rc-sub">${s.lastTest ? esc(new Date(s.lastTest).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })) : '尚無紀錄'}</small></span>
       <span style="width:90px;flex-shrink:0;display:flex;justify-content:flex-end;gap:6px">
         <button class="hvAcc" data-stest="${esc(s.id)}" title="${testingServers.has(s.id) ? '測試中…' : '測試連線'}" aria-label="${testingServers.has(s.id) ? '測試中' : '測試連線'}" ${testingServers.has(s.id) ? 'disabled aria-busy="true"' : ''} style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:${testingServers.has(s.id) ? 'progress' : 'pointer'};opacity:${testingServers.has(s.id) ? '.5' : '1'};display:flex;align-items:center;justify-content:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"></path></svg></button>
         <button class="hvAcc" data-sedit="${esc(s.id)}" title="編輯" aria-label="編輯" style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L20 8l-4-4L4 16v4z"></path></svg></button>
-        <button class="hvRed" data-sdel="${esc(s.id)}" title="${pend ? '再按一次確認刪除' : '刪除'}" aria-label="${pend ? '再按一次確認刪除伺服器' : '刪除伺服器'}" style="width:26px;height:26px;border:none;border-radius:7px;background:${pend ? 'var(--red)' : 'var(--fill2)'};color:${pend ? 'var(--on-red)' : 'var(--red)'};cursor:pointer;display:flex;align-items:center;justify-content:center">${delIcon}</button>
+        <button class="hvRed" data-sdel="${esc(s.id)}" title="刪除" aria-label="刪除伺服器" style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--red);cursor:pointer;display:flex;align-items:center;justify-content:center">${delIcon}</button>
       </span>
     </div>`;
   }).join('');
 
   $('view-servers').innerHTML = `
     <div style="display:flex;flex-direction:column;gap:12px">
-      <!-- 新增鈕就是標題列那顆（TAB_ADD），頁內不再放第二顆 -->
       <span style="font-size:16px;font-weight:700;letter-spacing:-.2px;white-space:nowrap;display:flex;align-items:center">伺服器${tipIcon('你的上游代理。路由會從這裡挑跳點組成鏈路')}</span>
+      <div class="rc-tools">
+        <input type="search" id="srvSearch" aria-label="搜尋伺服器" value="${esc(serverView.q)}" placeholder="搜尋名稱、位址或備註">
+        <select id="srvGroup" aria-label="群組"><option value="">全部群組</option>${groups.map(g => `<option ${serverView.group === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+        <select id="srvSort" aria-label="排序">${['原順序','名稱','延遲','狀態'].map(g => `<option ${serverView.sort === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+        <button id="srvStars" aria-pressed="${serverView.stars}">${serverView.stars ? '★' : '☆'} 收藏</button>
+        <button id="srvBatch" ${!list.length || serverView.busy ? 'disabled' : ''}>${serverView.busy ? '測試中…' : '測試清單 (' + list.length + ')'}</button>
+      </div>
+      ${!list.length && state.servers.length ? '<div class="rc-note">沒有符合條件的伺服器</div>' : ''}
+      <div class="rc-heading"><div class="rc-tools" id="serverBulk"></div>
+      ${pageCount > 1 ? `<div class="rc-tools"><button id="srvPrev" ${!first ? 'disabled' : ''}>上一頁</button>
+      ${serverView.page + 1} / ${pageCount}<button id="srvNext" ${serverView.page + 1 >= pageCount ? 'disabled' : ''}>下一頁</button></div>` : ''}</div><div class="rc-tools" id="groupTargets"></div>
+      <!-- 新增鈕就是標題列那顆（TAB_ADD），頁內不再放第二顆 -->
       <div style="background:var(--card);border:1px solid var(--sep);border-radius:16px;overflow-x:auto">
         <div style="display:flex;align-items:center;padding:9px 16px;border-bottom:1px solid var(--sep);font-size:11px;color:var(--text3);font-weight:600;letter-spacing:.3px;min-width:${SRV_MINW}px">
-          <span style="flex:1 1 0;min-width:84px;max-width:220px;padding-right:10px;box-sizing:border-box;white-space:nowrap">名稱</span><span style="flex:1.9 1 0;min-width:150px;max-width:260px;padding-right:10px;box-sizing:border-box;white-space:nowrap">位址</span><span style="width:58px;flex-shrink:0;white-space:nowrap">協定</span><span style="width:66px;flex-shrink:0;white-space:nowrap">認證</span><span style="flex:1 1 0;min-width:104px;padding-right:12px;box-sizing:border-box;white-space:nowrap">測試結果</span><span style="width:90px;flex-shrink:0"></span>
+          <span style="width:51px;flex:none"></span><span style="flex:1 1 0;min-width:84px;max-width:220px;padding-right:10px;box-sizing:border-box;white-space:nowrap">名稱</span><span style="flex:1.9 1 0;min-width:150px;max-width:260px;padding-right:10px;box-sizing:border-box;white-space:nowrap">位址</span><span style="width:58px;flex-shrink:0;white-space:nowrap">協定</span><span style="width:66px;flex-shrink:0;white-space:nowrap">認證</span><span style="flex:1 1 0;min-width:104px;padding-right:12px;box-sizing:border-box;white-space:nowrap">測試結果</span><span style="width:90px;flex-shrink:0"></span>
         </div>
         ${rows}
         ${state.servers.length === 0 ? `<div style="padding:44px 20px;text-align:center;color:var(--text3);font-size:12.5px;line-height:1.7">還沒有伺服器<br>新增後即可組成路由</div>` : ''}
       </div>
     </div>`;
 
+  bindServerBulk(list, groups);
+  if ($('srvPrev')) $('srvPrev').onclick = () => { serverView.page--; renderServers(); };
+  if ($('srvNext')) $('srvNext').onclick = () => { serverView.page++; renderServers(); };
+  $('srvSearch').oninput = e => { serverView.page = 0; serverView.q = e.target.value; clearTimeout(serverView.timer); serverView.timer = setTimeout(() => { if (state.tab === 'servers') renderServers(); }, 140); };
+  if (focused) { $('srvSearch').focus(); $('srvSearch').setSelectionRange(cursor, cursor); }
+  $('srvGroup').onchange = e => { serverView.page = 0; serverView.group = e.target.value; renderServers(); };
+  $('srvSort').onchange = e => { serverView.page = 0; serverView.sort = e.target.value; renderServers(); };
+  $('srvStars').onclick = () => { serverView.page = 0; serverView.stars = !serverView.stars; renderServers(); };
+  $('srvBatch').onclick = () => runServerBatch(list);
+  $('view-servers').querySelectorAll('[data-star]').forEach(b => b.onclick = async () => {
+    const server = state.servers.find(s => s.id === b.dataset.star);
+    b.disabled = true;
+    try {
+      const favorite = !server.favorite;
+      await window.api.updateServer(server.id, { favorite });
+      server.favorite = favorite;
+      if (state.tab === 'servers') renderServers();
+    } catch (e) { b.disabled = false; flash('收藏未儲存 · ' + e.message, 'var(--red)'); }
+  });
   $('view-servers').querySelectorAll('[data-scopy]').forEach(b => b.onclick = () => copyText(b.dataset.scopy, '已複製位址：' + b.dataset.scopy));
   $('view-servers').querySelectorAll('[data-stest]').forEach(b => b.onclick = () => testServerRow(b.dataset.stest));
   $('view-servers').querySelectorAll('[data-sedit]').forEach(b => b.onclick = () => openSrv(b.dataset.sedit));
   $('view-servers').querySelectorAll('[data-sdel]').forEach(b => b.onclick = () => deleteServerRow(b.dataset.sdel));
+}
+
+const serverView = { page: 0, group: '', sort: '原順序', q: '', stars: false, busy: false, timer: null };
+async function runServerBatch(list) {
+  if (serverView.busy) return;
+  const ids = list.map(s => s.id).filter(id => !testingServers.has(id));
+  const count = ids.length;
+  let passed = 0;
+  serverView.busy = true;
+  ids.forEach(id => testingServers.add(id));
+  renderServers();
+  async function worker() {
+    while (ids.length) {
+      const id = ids.shift();
+      try {
+        const result = await window.api.testServer(id, state.settings.testTarget || undefined);
+        if (result?.success) passed++;
+      } catch { /* counted as failed */ }
+      finally { testingServers.delete(id); }
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(4, count) }, worker));
+    state.servers = await window.api.getServers();
+    flash(`測試完成 · 成功 ${passed} · 失敗 ${count - passed}`);
+  } catch (e) { flash('無法更新測試結果 · ' + e.message, 'var(--red)'); }
+  finally {
+    serverView.busy = false;
+    if (state.tab === 'servers') renderServers();
+    if (state.tab === 'dashboard') updateChain();
+  }
 }
 
 const testingServers = new Set();   // 同一台連按不會並行跑好幾個測試
@@ -76,6 +156,12 @@ function deleteServerRow(id) {
   // 刪伺服器會默默把它從所有路由的跳點拿掉。有路由在用時要講清楚影響範圍，
   // 只剩它一個跳點的路由之後就啟動不了。
   const used = state.routes.filter(r => (r.hops || []).includes(id));
+  const running = used.filter(r => ['running', 'connecting', 'closing'].includes(ses(r.id).status));
+  if (running.length) {
+    askAction('伺服器正在使用中', '<p>請先停止以下路由再刪除伺服器。</p><p>' +
+      esc(running.map(r => r.label).join('、')) + '</p>', '');
+    return;
+  }
   if (used.length) {
     const srv = state.servers.find(x => x.id === id) || {};
     const orphan = used.filter(r => r.hops.length === 1);
@@ -89,29 +175,16 @@ function deleteServerRow(id) {
     renderAlert();
     return;
   }
-  if (state.pendingSrvDel !== id) {
-    state.pendingSrvDel = id; renderServers();
-    setTimeout(() => { if (state.pendingSrvDel === id) { state.pendingSrvDel = null; if (state.tab === 'servers') renderServers(); } }, 2500);
-    return;
-  }
-  doDeleteServer(id);
+  askAction('刪除此伺服器？', '<p>目前沒有路由使用此伺服器。</p>', '確認刪除')
+    .then(ok => { if (ok) doDeleteServer(id); });
 }
 
 function doDeleteServer(id) {
-  state.pendingSrvDel = null;
   window.api.deleteServer(id).then(async () => {
     state.servers = await window.api.getServers();
-    // 從各路由 hops 移除此伺服器並 persist
-    // 一條存不進去不能讓其他路由停在指向已刪除伺服器的狀態：逐條處理、失敗的列出來
-    const failed = [];
-    for (const r of state.routes) {
-      if (!r.hops.includes(id)) continue;
-      try { await window.api.saveRoute({ ...r, hops: r.hops.filter(h => h !== id) }); }
-      catch (e) { failed.push(r.label || r.id); }
-    }
-    if (failed.length) flash(`以下路由沒能移除這個跳點：${failed.join('、')}`, 'var(--red)');
     state.routes = await window.api.getRoutes();
-    renderSidebar(); showTab(state.tab); flash('已刪除伺服器');
+    renderSidebar(); showTab(state.tab);
+    flash('已刪除伺服器');
   }).catch(e => flash('刪除伺服器失敗：' + (e && e.message || e), 'var(--red)'));
 }
 
@@ -121,7 +194,7 @@ function doDeleteServer(id) {
 function openSrv(id) {
   const S = state;
   const s = id ? S.servers.find(x => x.id === id) : null;
-  closeAllSheets();
+  if (!closeAllSheets()) return;
   S.srvSheet = true; S.srvEditing = id || null; S.showPass = false; S.credPick = ''; S.srvBusy = false; closeMenu();
   S.proto = s ? sProto(s) : 'socks5';
   S.authOpen = s ? !!sUser(s) : false;
@@ -130,13 +203,15 @@ function openSrv(id) {
     name: s ? (s.name || '') : '',
     host: s ? (s.host || '') : '',
     port: s ? String(s.port) : String(PROTO[S.proto].port),
+    group: s?.group || '',
     note: s ? (s.note || '') : '',
     user: s ? sUser(s) : '',
     pass: s ? sPass(s) : '',
   };
   renderSrvSheet();
+  trackDraft('ssSave');
 }
-function closeSrvSheet() { state.srvSheet = false; closeMenu(); $('srvSheetMount').innerHTML = ''; }
+function closeSrvSheet() { if (!discardDraft()) return false; state.srvSheet = false; closeMenu(); $('srvSheetMount').innerHTML = ''; }
 function credLabel() { const opts = credOpts(); return (opts.find(o => o.value === state.credPick) || opts[0]).label; }
 function credOpts() { return [{ value: '', label: '不使用（手動輸入）' }, ...state.creds.map(c => ({ value: c.id, label: `${c.name || '未命名'} · ${c.user}` }))]; }
 function syncForm() {
@@ -144,6 +219,7 @@ function syncForm() {
   if ($('fName')) F.name = $('fName').value;
   if ($('fHost')) F.host = $('fHost').value;
   if ($('fPort')) F.port = $('fPort').value;
+  if ($('fGroup')) F.group = $('fGroup').value;
   if ($('fNote')) F.note = $('fNote').value;
   if ($('fUser')) F.user = $('fUser').value;
   if ($('fPass')) F.pass = $('fPass').value;
@@ -232,10 +308,13 @@ function renderSrvSheet() {
             </div>
           </div>` : ''}
 
+          <details class="extras" ${F.note || F.group ? 'open' : ''}><summary>進階選項 · 備註與群組</summary>
           <div style="display:flex;flex-direction:column;gap:7px">
             <span style="font-size:11.5px;font-weight:600;color:var(--text2);white-space:nowrap">備註</span>
             <input id="fNote" aria-label="備註" value="${esc(F.note)}" placeholder="例如：VPS 上的 SSH 通道" style="padding:9px 11px;border:1px solid var(--sep);border-radius:10px;background:var(--bg);color:var(--text);font-size:13px;outline:none">
           </div>
+          <label class="rc-tools">群組 <input id="fGroup" maxlength="48" value="${esc(F.group)}" placeholder="例如：工作"></label>
+          </details>
         </div>
         <div style="padding:14px 20px;border-top:1px solid var(--sep);display:flex;align-items:center;gap:10px">
           <span style="flex:1"></span>
@@ -285,7 +364,7 @@ async function saveSrvSheet() {
   const pass = state.authOpen ? F.pass : '';
   const note = F.note.trim();
   const saveCred = $('fSaveCred') && $('fSaveCred').checked;
-  const data = { name: name || host, host, port, type: state.proto, username: user, password: pass, note, tlsInsecure: state.proto === 'https' && !!state.tlsInsecure };
+  const data = { group: F.group.trim(), name: name || host, host, port, type: state.proto, username: user, password: pass, note, tlsInsecure: state.proto === 'https' && !!state.tlsInsecure };
   let id;
   state.srvBusy = true; setSheetBusy('ssSave', '儲存中…');
   try {
@@ -298,13 +377,18 @@ async function saveSrvSheet() {
     return;
   }
   state.srvBusy = false;
-  if (saveCred && user) { state.creds.push({ id: 'c' + Date.now(), name: name || host, user, pass, note, shown: false }); saveCreds(); }
+  if (saveCred && user) {
+    const previous = state.creds;
+    state.creds = previous.concat({ id: 'c' + Date.now(), name: name || host, user, pass, note, shown: false });
+    if (!await saveCreds()) state.creds = previous;
+  }
+  rememberEdit('servers', id); finishDraft();
   closeSrvSheet();
   renderSidebar();
   // 走 showTab 而不是只 updateChain()：儀表板可能正在顯示空狀態引導，
   // 而引導的階段是由 servers/routes 數量算出來的，不重畫就會停在上一階。
   if (state.tab === 'dashboard' || state.tab === 'servers') showTab(state.tab);
-  flash('已儲存');
+  flash('伺服器已儲存');
   window.api.testServer(id, state.settings.testTarget || undefined).then(async () => {
     state.servers = await window.api.getServers();
     if (state.tab === 'servers') renderServers();

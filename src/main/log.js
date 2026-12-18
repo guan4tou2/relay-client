@@ -7,6 +7,7 @@ const { send } = require('./state');
 
 // Debug log buffer（記憶體，供「紀錄」分頁即時顯示）
 const LOG_MAX = 500;
+let logSequence = 0;
 const logBuffer = [];
 
 // 持久化紀錄：log 批次落地到 userData/logs/app.log（自動輪替；只存本機、不外流）
@@ -38,12 +39,46 @@ function openLogFile() {
   } catch (e) { logFd = null; }
 }
 
+// Respect the existing size cap as well as an optional age limit.
+function pruneLogText(text, cutoff) {
+  return text.split('\n').filter(line => {
+    const time = Date.parse(line.slice(0, 24));
+    return !Number.isFinite(time) || time >= cutoff;
+  }).join('\n');
+}
+function pruneLogs() {
+  const days = Number(config.getSettings().logDays);
+  if (!logFilePath || ![1, 7, 30, 90].includes(days)) return;
+  const cutoff = Date.now() - days * 86400000;
+  while (logBuffer.length && Date.parse(logBuffer[0].time) < cutoff) logBuffer.shift();
+  flushLog();
+  try {
+    if (logFd !== null) fs.closeSync(logFd);
+    logFd = null;
+    for (let n = 0; n < LOG_FILE_KEEP; n++) {
+      const file = n ? path.join(logDir, 'app.' + n + '.log') : logFilePath;
+      if (!fs.existsSync(file)) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      const kept = pruneLogText(text, cutoff);
+      if (kept !== text) {
+        fs.writeFileSync(file + '.new', kept, { mode: 0o600 });
+        fs.renameSync(file + '.new', file);
+      }
+    }
+  } finally { openLogFile(); }
+}
+module.exports.pruneLogText = pruneLogText;
+module.exports.pruneLogs = pruneLogs;
+
 function initFileLog() {
   try {
     logDir = path.join(app.getPath('userData'), 'logs');
     fs.mkdirSync(logDir, { recursive: true });
     logFilePath = path.join(logDir, 'app.log');
     openLogFile();
+    const sweep = () => { try { pruneLogs(); } catch (e) { addLog('warn', 'system', '紀錄保留期限清理失敗', e.message); } };
+    sweep();
+    setInterval(sweep, 3600000).unref();
     try { logPersistDebug = !!config.getSettings().logConnections; } catch (e) {}
     fileLog({ time: new Date().toISOString(), level: 'info', source: 'system',
       message: `===== 紀錄開始 v${app.getVersion()} · ${process.platform} =====` });
@@ -104,7 +139,7 @@ function fileLog(entry) {
 
 function addLog(level, source, message, detail, meta) {
   const entry = {
-    time: new Date().toISOString(),
+    seq: ++logSequence, time: new Date().toISOString(),
     level,
     source,
     message,

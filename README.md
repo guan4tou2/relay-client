@@ -8,9 +8,9 @@
 
 [![CI](https://github.com/guan4tou2/relay-client/actions/workflows/ci.yml/badge.svg)](https://github.com/guan4tou2/relay-client/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6)
-![Electron](https://img.shields.io/badge/Electron-32-47848F)
+![Electron](https://img.shields.io/badge/Electron-44-47848F)
 ![Engine](https://img.shields.io/badge/TUN-sing--box-4470c4)
-![Tests](https://img.shields.io/badge/tests-277%20passing-2f9e78)
+![Tests](https://img.shields.io/badge/tests-571%20passing-2f9e78)
 [![Release](https://img.shields.io/github/v/release/guan4tou2/relay-client?color=8cb0ef)](https://github.com/guan4tou2/relay-client/releases)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -41,7 +41,23 @@
 
 ## 總覽
 
-![overview](docs/overview.png)
+### 1.5.0 Windows 診斷與復原
+
+在設定搜尋「診斷」，按「啟動診斷」後重現問題，再匯出 JSON。診斷預設關閉，最多記錄 10 分鐘。報告含版本、時間、用量與類別統計，不含原始訊息、規則內容、地址或帳密。匯出檔由你自行保管。重開程式後記憶體內的診斷紀錄會消失。
+
+- 草稿只保留變更的名稱與群組，停止輸入約 0.6 秒後加密寫入。異常重開時可選擇回填，超過 24 小時在讀取時清除。全新使用者資料夾首次初始化時，立即斷電可能使草稿無法解密。
+- 系統匣消失可從設定手動重建。若設定損毀，會保留原檔，從「設定備份」選擇可用版本還原。
+- 安裝版透過程式下載更新前，若有本機安裝快取，會保留一份供手動回復，約需 100 MiB。可按「顯示先前安裝檔」定位。請先備份設定並確認原始來源、簽章或可信校驗值，結束程式後再執行。若程式無法開啟，可在使用者資料目錄下的 `rollback` 找到檔案。沒有快取時請保留原安裝檔。
+
+### 1.4.0 工作區
+
+- 用 `Ctrl+K` 搜尋或回到最近操作的項目。搜尋字詞只保留在本次工作階段，可在設定清除。
+- 用 `Ctrl+S` 儲存正在編輯的表單。尚未儲存的修改會在離開前提示。
+- 用 `Ctrl+Shift+P` 顯示只有彙總數字的隱私畫面。右上角的迷你視窗按鈕可切換至置頂模式，按 `Esc` 返回。畫面隱藏不會清除原始資料。
+- 可拖曳總覽卡片調整順序，或使用「自訂卡片」。在每日趨勢圖上拖曳選取日期範圍。
+- 在設定搜尋「快捷鍵」、「側欄」或「資源監視器」。監視器只在展開且設定頁可見時每五秒更新。
+
+![RelayClient 1.4.0](docs/workspace-1.4.png)
 
 | 總覽（多條路由）| 指定程式走代理 |
 |---|---|
@@ -161,7 +177,9 @@ adapter 的邏輯刻意與執行主機無關（固定用 `path.win32` / `path.po
 | 檔案 | 說明 |
 |---|---|
 | `RelayClient-Setup-x.y.z.exe` | 安裝版 —— 會**自動更新** |
-| `RelayClient-Portable-x.y.z.exe` | 單一免安裝檔 —— 不會自動更新 |
+| `RelayClient-Portable-x.y.z.exe` | 免安裝，手動更新 |
+
+日常使用建議選安裝版。免安裝版可直接執行，每次啟動時會解壓到暫存目錄。兩版預設都使用目前 Windows 使用者的 `%APPDATA%\RelayClient` 設定資料夾。只複製 EXE 到另一台電腦不會帶走設定。更新免安裝版前請先從系統匣完整結束程式，再替換 EXE。
 
 > 目前未做程式碼簽章，首次執行時 Windows SmartScreen 可能跳警告：按**更多資訊 → 仍要執行**即可。指定程式走代理的功能需要一次 UAC（系統管理員授權）來建立虛擬網卡，其他功能都不需要特別權限。
 

@@ -34,24 +34,22 @@ const CRED_MINW = 96 + 100 + 96 + 80 + 58 + 32;
 
 // 新增一筆空白憑證並直接進入編輯列（標題列的「新增憑證」也走這裡）
 function addCred() {
+  if (!closeAllSheets()) return;
   const id = 'c' + Date.now();
   state.creds.push({ id, name: '', user: '', pass: '', note: '', shown: false });
   state.credEdit = id;
   state.cdraft = { name: '', user: '', pass: '', note: '' };
-  renderCreds();
+  renderCreds(); trackDraft('cdSave');
 }
 
-// 憑證是唯一沒有二次確認的刪除，而且按下去就直接覆寫 localStorage，救不回來
-function deleteCredRow(id) {
-  if (state.pendingCredDel !== id) {
-    state.pendingCredDel = id; renderCreds();
-    setTimeout(() => { if (state.pendingCredDel === id) { state.pendingCredDel = null; if (state.tab === 'creds') renderCreds(); } }, 2500);
-    return;
-  }
-  state.pendingCredDel = null;
-  state.creds = state.creds.filter(x => x.id !== id);
+async function deleteCredRow(id) {
+  if (!closeAllSheets()) return;
+  if (!await askAction('刪除這筆憑證？', '<p>刪除後無法復原。</p>', '確認刪除')) return;
+  const previous = state.creds;
+  state.creds = previous.filter(x => x.id !== id);
+  if (!await saveCreds()) { state.creds = previous; return; }
   state.credEdit = null;
-  saveCreds(); renderCreds(); flash('已刪除憑證');
+  renderCreds(); flash('已刪除憑證');
 }
 
 function renderCreds() {
@@ -71,7 +69,6 @@ function renderCreds() {
         </div>
       </div>`;
     }
-    const cpend = S.pendingCredDel === c.id;
     return `<div style="border-bottom:1px solid var(--sep)">
       <div class="hvFill2" style="display:flex;align-items:center;padding:11px 16px;font-size:12.5px;min-width:${CRED_MINW}px">
         <span title="${esc(c.name || '未命名')}" style="flex:1 1 0;min-width:96px;max-width:200px;padding-right:10px;box-sizing:border-box;font-weight:600;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color:var(--text3);flex-shrink:0"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg><span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name || '未命名')}</span></span>
@@ -80,9 +77,7 @@ function renderCreds() {
         <span title="${esc(c.note || '')}" style="flex:1 1 0;min-width:80px;padding-right:10px;box-sizing:border-box;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.note || '—')}</span>
         <span style="width:58px;flex-shrink:0;display:flex;justify-content:flex-end;gap:6px">
           <button data-cedit="${esc(c.id)}" class="hvAcc" title="編輯" aria-label="編輯" style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L20 8l-4-4L4 16v4z"></path></svg></button>
-          <button data-cdel="${esc(c.id)}" class="hvRed" title="${cpend ? '再按一次確認刪除' : '刪除'}" aria-label="${cpend ? '再按一次確認刪除憑證' : '刪除憑證'}" style="width:26px;height:26px;border:none;border-radius:7px;background:${cpend ? 'var(--red)' : 'var(--fill2)'};color:${cpend ? 'var(--on-red)' : 'var(--red)'};cursor:pointer;display:flex;align-items:center;justify-content:center">${cpend
-            ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"></path></svg>'
-            : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>'}</button>
+          <button data-cdel="${esc(c.id)}" class="hvRed" title="刪除" aria-label="刪除憑證" style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--red);cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></button>
         </span>
       </div>
     </div>`;
@@ -101,12 +96,20 @@ function renderCreds() {
     </div>`;
 
   $('view-creds').querySelectorAll('[data-ctoggle]').forEach(b => b.onclick = () => { const c = S.creds.find(x => x.id === b.dataset.ctoggle); c.shown = !c.shown; renderCreds(); });
-  $('view-creds').querySelectorAll('[data-cedit]').forEach(b => b.onclick = () => { const c = S.creds.find(x => x.id === b.dataset.cedit); S.credEdit = c.id; S.cdraft = { name: c.name, user: c.user, pass: c.pass, note: c.note }; renderCreds(); });
+  $('view-creds').querySelectorAll('[data-cedit]').forEach(b => b.onclick = () => { if (!closeAllSheets()) return; const c = S.creds.find(x => x.id === b.dataset.cedit); S.credEdit = c.id; S.cdraft = { name: c.name, user: c.user, pass: c.pass, note: c.note }; renderCreds(); trackDraft('cdSave'); });
   $('view-creds').querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => deleteCredRow(b.dataset.cdel));
-  if ($('cdCancel')) $('cdCancel').onclick = () => { const c = S.creds.find(x => x.id === S.credEdit); if (c && !c.name && !c.user && !c.pass && !c.note) S.creds = S.creds.filter(x => x.id !== S.credEdit); S.credEdit = null; renderCreds(); };
-  if ($('cdSave')) $('cdSave').onclick = () => {
+  if ($('cdCancel')) $('cdCancel').onclick = () => { if (!discardDraft()) return; const c = S.creds.find(x => x.id === S.credEdit); if (c && !c.name && !c.user && !c.pass && !c.note) S.creds = S.creds.filter(x => x.id !== S.credEdit); S.credEdit = null; renderCreds(); };
+  if ($('cdSave')) $('cdSave').onclick = async () => {
+    $('cdSave').disabled = true;
+    const previous = S.creds;
     S.cdraft = { name: $('cdName').value.trim() || '未命名', user: $('cdUser').value.trim(), pass: $('cdPass').value, note: $('cdNote').value.trim() };
-    S.creds = S.creds.map(x => x.id === S.credEdit ? { ...x, ...S.cdraft } : x); S.credEdit = null; saveCreds(); renderCreds(); flash('憑證已更新');
+    S.creds = S.creds.map(x => x.id === S.credEdit ? { ...x, ...S.cdraft } : x);
+    if (!await saveCreds()) {
+      S.creds = previous;
+      if ($('cdSave')) $('cdSave').disabled = false;
+      return;
+    }
+    finishDraft(); S.credEdit = null; renderCreds(); flash('憑證已更新');
   };
 }
 
@@ -125,15 +128,26 @@ function updateBtnLabel() {
     default: return '檢查更新';
   }
 }
-function refreshUpdateBtn() { const b = $('setUpdate'); if (b) b.textContent = updateBtnLabel(); }
+let updateBusy = false;
+function refreshUpdateBtn() {
+  const b = $('setUpdate');
+  if (!b) return;
+  b.textContent = updateBtnLabel();
+  b.disabled = updateBusy || ['checking','downloading'].includes(state.update.status);
+  b.setAttribute('aria-busy',String(b.disabled));
+  b.style.cursor = b.disabled ? 'wait' : 'pointer';
+}
 async function onUpdateClick() {
   const u = state.update;
+  if (updateBusy || ['checking','downloading'].includes(u.status)) return;
+  updateBusy = true;
+  refreshUpdateBtn();
   try {
-    if (u.status === 'available') { await window.api.downloadUpdate(); return; }
-    if (u.status === 'downloaded') { await window.api.quitAndInstall(); return; }
-    const r = await window.api.checkForUpdates();
-    if (r && r.ok === false && r.error) flash('檢查更新：' + r.error, 'var(--amber)');
-  } catch (e) { flash('更新操作失敗：' + e.message, 'var(--red)'); }
+    const r = await (u.status === 'available' ? window.api.downloadUpdate()
+      : u.status === 'downloaded' ? window.api.quitAndInstall() : window.api.checkForUpdates());
+    if (r?.ok === false && state.update === u) flash('更新失敗 · ' + r.error, 'var(--amber)');
+  } catch (e) { flash('更新操作失敗 · ' + e.message, 'var(--red)'); }
+  finally { updateBusy = false; refreshUpdateBtn(); }
 }
 
 // 設定頁。分組照 MERGE.md：外觀 / 行為 / 連線 / 斷線保護 / 規則庫 / 資料 / 關於。
@@ -161,7 +175,7 @@ const swRow = (w, last) => `
   </div>`;
 
 const group = (title, inner, desc) => `
-  <div style="display:flex;flex-direction:column;gap:8px">
+  <div class="settings-group" style="display:flex;flex-direction:column;gap:8px">
     <span style="font-size:11.5px;font-weight:600;color:var(--text3);letter-spacing:.4px;padding-left:4px;white-space:nowrap;display:flex;align-items:center">${title}${desc ? tipIcon(desc) : ''}</span>
     <div style="background:var(--card);border:1px solid var(--sep);border-radius:16px;overflow:hidden">${inner}</div>
   </div>`;
@@ -229,7 +243,14 @@ function buildSettings() {
   $('setImport').onclick = importData;
   $('setLogs').onclick = async () => { try { await window.api.openLogsFolder(); } catch (e) { flash('開啟紀錄檔失敗：' + e.message, 'var(--red)'); } };
   $('setUpdate').onclick = onUpdateClick;
-  window.api.getAppInfo().then(i => { if ($('setVersion')) $('setVersion').textContent = `v${i.version}`; }).catch(() => {});
+  refreshUpdateBtn();
+  const previousUpdate = state.update;
+  window.api.getAppInfo().then(i => {
+    if (!$('setVersion')) return;
+    $('setVersion').textContent = `v${i.version}` + (i.portable ? ' · 免安裝版（手動更新）' : '');
+    $('setUpdate').hidden = !!i.portable;
+    if (i.update && previousUpdate === state.update) { state.update = i.update; refreshUpdateBtn(); }
+  }).catch(() => {});
 }
 
 let testTargetTimer = null;
@@ -264,7 +285,7 @@ function toggleSwitch(key) {
     }).catch(e => { flash('設定開機啟動失敗：' + e.message, 'var(--red)'); });
     return;
   }
-  if (key === 'udp') { state.splitUdp = !state.splitUdp; persistSplit({ udp: state.splitUdp }); refreshSettings(); flash(state.splitUdp ? 'UDP 轉發已啟用' : 'UDP 轉發已停用'); return; }
+  if (key === 'udp') { state.splitUdp = !state.splitUdp; persistSplit({ udp: state.splitUdp }); refreshSettings(); return; }
   if (key === 'ksauto') { state.settings.killSwitchAutoReconnect = !(state.settings.killSwitchAutoReconnect !== false); }
   else if (key === 'rsauto') { state.settings.rulesetAutoUpdate = !state.settings.rulesetAutoUpdate; }
   else if (key === 'tray') state.settings.minimizeToTray = !(state.settings.minimizeToTray !== false);
@@ -291,6 +312,7 @@ function swOn(key) {
   return localStorage.getItem('sw_nodebug') === '1';
 }
 function refreshSettings() {
+  if ($('logDays')) $('logDays').value = state.settings.logDays || 0;
   if (!$('setTestHost')) return;
   $('setTestHost').value = state.settings.testTarget?.host || '';
   $('setTestPort').value = state.settings.testTarget?.port || '';

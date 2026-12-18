@@ -164,8 +164,12 @@ function registerIpc(ipcMain) {
   ipcMain.handle('get-split', () => config.getSplit());
   ipcMain.handle('save-split', async (_e, patch) => {
     const s = config.saveSplit(patch);
-    const r = await reloadEngineIfRunning();   // 立即套用（先帶起規則要用的路由）
-    return r && !r.ok && !r.cancelled ? { ...s, engineError: r.error || r.message || '分流引擎無法以新設定啟動' } : s;
+    try {
+      const r = await reloadEngineIfRunning();
+      return r && !r.ok ? { ...s, engineError: r.error || r.message || '分流引擎未套用設定' } : s;
+    } catch (e) {
+      return { ...s, engineError: e.message || '分流引擎未套用設定' };
+    }
   });
   // 列舉執行中的程式（含完整路徑），供規則挑選器用。
   // 列舉行程要跑 PowerShell（實測 448ms）。同步做的話整個 app 會凍住那麼久。

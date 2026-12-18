@@ -10,29 +10,30 @@ function openRoute(id) {
   const r = id ? S.routes.find(x => x.id === id) : null;
   const used = S.routes.map(x => +x.localPort);
   let n = 10808; while (used.includes(n)) n++;
-  closeAllSheets();
+  if (!closeAllSheets()) return;
   S.routeSheet = true; S.routeEditing = id || null; S.routeBusy = false; closeMenu();
-  S.draft = r ? { label: r.label, localPort: String(r.localPort), kind: r.kind, hops: [...r.hops], enabled: r.enabled !== false }
-              : { label: '', localPort: String(n), kind: 'socks5', hops: [], enabled: true };
+  S.draft = r ? { label: r.label, localPort: String(r.localPort), kind: r.kind, hops: [...r.hops], enabled: r.enabled !== false, autoStart: r.autoStart !== false }
+              : { label: '', localPort: String(n), kind: 'socks5', hops: [], enabled: true, autoStart: true };
   renderRouteSheet();
+  trackDraft('rdSave');
 }
-function closeRouteSheet() { state.routeSheet = false; closeMenu(); $('sheetMount').innerHTML = ''; }
+function closeRouteSheet() { if (!discardDraft()) return false; state.routeSheet = false; closeMenu(); $('sheetMount').innerHTML = ''; }
 function syncDraft() { const d = state.draft; if ($('rdLabel')) d.label = $('rdLabel').value; if ($('rdPort')) d.localPort = $('rdPort').value.replace(/[^0-9]/g, '').slice(0, 5); }
 
 // 回傳純文字；放進 innerHTML 時由呼叫端 esc()，放進 textContent 時原樣
 function draftJson() {
   const d = state.draft;
-  return JSON.stringify({ id: state.routeEditing || 'r-new', label: d.label || '未命名', localPort: Number(d.localPort) || 0, kind: d.kind, hops: d.hops, enabled: d.enabled }, null, 1).replace(/\n\s*/g, ' ');
+  return JSON.stringify({ id: state.routeEditing || 'r-new', label: d.label || '未命名', localPort: Number(d.localPort) || 0, kind: d.kind, hops: d.hops, enabled: d.enabled, autoStart: d.autoStart }, null, 1).replace(/\n\s*/g, ' ');
 }
 function fillPortWarn() {
   const d = state.draft, c = $('rdPortWarn'); if (!c) return;
-  const dup = state.routes.some(r => r.id !== state.routeEditing && String(r.localPort) === String(d.localPort));
+  const dup = state.routes.some(r => r.id !== state.routeEditing && Number(r.localPort) === Number(d.localPort));
   c.innerHTML = dup ? `<span style="font-size:11.5px;color:var(--red);display:flex;align-items:center;gap:6px;margin-top:-8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 17h.01"></path></svg>端口 ${esc(d.localPort)} 已被其他路由使用，啟動時會被阻擋。</span>` : '';
 }
 
 function renderRouteSheet() {
   const S = state, d = S.draft;
-  const dupPort = S.routes.some(r => r.id !== S.routeEditing && String(r.localPort) === String(d.localPort));
+  const dupPort = S.routes.some(r => r.id !== S.routeEditing && Number(r.localPort) === Number(d.localPort));
   const scrollTop = $('rdBody') ? $('rdBody').scrollTop : 0;
   const hopsHtml = d.hops.map((id, i) => {
     const s = S.servers.find(x => x.id === id) || {};
@@ -97,6 +98,7 @@ function renderRouteSheet() {
             </button>
           </div>
 
+          <label class="rc-note"><input id="rdAuto" type="checkbox" ${d.autoStart ? 'checked' : ''}> 隨程式啟動（需同時開啟設定中的自動啟動路由）</label>
           <!-- config.json 對照給進階使用者，預設收合 -->
           <details id="rdJson" ${S.showJson ? 'open' : ''} style="background:var(--fill2);border-radius:12px;padding:11px 15px">
             <summary style="font-size:11px;font-weight:600;color:var(--text3);letter-spacing:.3px;cursor:pointer;white-space:nowrap">對應 config.json</summary>
@@ -129,6 +131,7 @@ function renderRouteSheet() {
     fillPortWarn(); updateDraftJson();
   });
   $('sheetMount').querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { syncDraft(); state.draft.kind = b.dataset.kind; renderRouteSheet(); });
+  $('rdAuto').onchange = e => { state.draft.autoStart = e.target.checked; updateDraftJson(); };
   $('rdEnabled').onclick = () => { syncDraft(); state.draft.enabled = !state.draft.enabled; renderRouteSheet(); };
   $('rdHopMenu').onclick = e => { e.stopPropagation(); syncDraft(); openMenu('hop', $('rdHopMenu')); };
   $('sheetMount').querySelectorAll('[data-hup]').forEach(b => b.onclick = () => { syncDraft(); const i = +b.dataset.hup; if (!i) return; const h = state.draft.hops; [h[i - 1], h[i]] = [h[i], h[i - 1]]; renderRouteSheet(); });
@@ -151,10 +154,22 @@ async function saveRouteSheet() {
   const d = state.draft;
   if (!validPortStr(d.localPort)) { flash('本地端口要介於 1 到 65535', 'var(--amber)'); if ($('rdPort')) $('rdPort').focus(); return; }
   if (!d.hops.length) { flash('至少要加入一個跳點', 'var(--amber)'); if ($('rdHopMenu')) $('rdHopMenu').focus(); return; }
-  const dupPort = state.routes.some(r => r.id !== state.routeEditing && String(r.localPort) === String(d.localPort));
-  if (dupPort) { state.alert = { kind: 'conflict', title: '本地端口衝突', body: '端口 ' + d.localPort + ' 已被其他路由使用。同一個端口無法同時服務兩條路由，請改用其他端口。' }; renderAlert(); return; }
+  const dupPort = state.routes.some(r => r.id !== state.routeEditing && Number(r.localPort) === Number(d.localPort));
+  if (dupPort) {
+    const used = new Set(state.routes.map(r => Number(r.localPort)));
+    let port = 10808;
+    while (used.has(port) && port <= 65535) port++;
+    if (port > 65535) return flash('請手動選擇未使用的端口', 'var(--amber)');
+    const ok = await askAction('本地端口衝突', '<p>其他路由已使用此端口。可改用 ' + port + '，實際可用性會在啟動時確認。</p>', '改用 ' + port);
+    if (ok) { d.localPort = String(port); renderRouteSheet(); }
+    return;
+  }
   const id = state.routeEditing || 'r-' + Date.now();
-  const rec = { id, label: d.label.trim() || '未命名路由', localPort: Number(d.localPort), kind: d.kind, hops: [...d.hops], enabled: d.enabled };
+  const rec = { id, label: d.label.trim() || '未命名路由', localPort: Number(d.localPort), kind: d.kind, hops: [...d.hops], enabled: d.enabled, autoStart: d.autoStart };
+  const previous = state.routes.find(r => r.id === id);
+  const wasRunning = ses(id).status === 'running';
+  if (['closing', 'connecting'].includes(ses(id).status)) return flash('請等路由完成切換再儲存');
+  const changed = previous && (previous.localPort !== rec.localPort || previous.kind !== rec.kind || JSON.stringify(previous.hops) !== JSON.stringify(rec.hops));
   state.routeBusy = true; setSheetBusy('rdSave', '儲存中…');
   let routes;
   try { routes = await window.api.saveRoute(rec); }
@@ -162,20 +177,10 @@ async function saveRouteSheet() {
   state.routeBusy = false;
   state.routes = routes || (await window.api.getRoutes());
   state.sel = id;
+  rememberEdit('dashboard', id); finishDraft();
   closeRouteSheet();
   renderSidebar(); showTab(state.tab);
-  flash('已套用路由設定');
-  // 儲存後立即套用（不需重啟）
-  const wasRunning = ses(id).status === 'running';
-  if (rec.enabled && !wasRunning) {
-    togglePower(id); // 啟動（衝突會彈 alert）
-  } else if (!rec.enabled && wasRunning) {
-    togglePower(id); // 停用 → 停止
-  } else if (rec.enabled && wasRunning) {
-    // 已在執行且仍啟用：重新套用新設定（main 會 stop→start relay）
-    const r = await window.api.routeStart(id).catch(e => ({ ok: false, error: e && e.message }));
-    if (r && r.ok === false && r.conflict) { state.alert = r.conflict; renderAlert(); }
-    else if (!r || r.ok === false) flash('重新套用路由失敗：' + ((r && r.error) || '未知錯誤'), 'var(--red)');
-    refreshRouteStatus();
-  }
+  if ((!previous && rec.enabled) || (wasRunning && !rec.enabled)) return togglePower(id);
+  if (!wasRunning || !changed) return flash('路由設定已儲存');
+  await reapplyRoute(id);
 }

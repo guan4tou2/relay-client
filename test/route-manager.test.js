@@ -148,3 +148,15 @@ describe('normalizeRouteDef / isValidRouteId（save-route 的存檔前檢查）'
     expect(normalizeRouteDef({ ...base, hops: undefined }).hops).toEqual([]);
   });
 });
+
+
+test('停止失敗仍保留原路由，可再次停止', async () => {
+  const manager = new RouteManager();
+  const stop = jest.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValueOnce(undefined);
+  manager.running.set('retry', { relay: { stop, running: true }, route: { id: 'retry', hops: [] } });
+  await expect(manager.stop('retry')).rejects.toThrow('busy');
+  expect(manager.isRunning('retry')).toBe(true);
+  await Promise.all([manager.stop('retry'), manager.stop('retry')]);
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(manager.isRunning('retry')).toBe(false);
+});

@@ -124,6 +124,7 @@ const toastQueue = [];
 // 所以排隊依序顯示；長訊息也給多一點時間讀完。
 const isErrToast = c => c === 'var(--red)';
 function flash(text, color) {
+  recordNotice(text, color);
   if (state.toast) {
     const last = toastQueue.length ? toastQueue[toastQueue.length - 1] : null;
     if (state.toast === text || (last && last.text === text)) return;   // 同一則不重複排隊

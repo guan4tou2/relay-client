@@ -1,0 +1,9 @@
+Host,Processes,PrivateMiB,CPUpercent
+WebView2,6,215.6,0.691
+Electron,4,209.14,0.155
+Electron,4,194.13,0.143
+WebView2,6,204.24,0.716
+WebView2,6,208.07,0.903
+Electron,4,193.26,0.148
+Electron,4,202.79,0.139
+WebView2,6,205.54,0.6

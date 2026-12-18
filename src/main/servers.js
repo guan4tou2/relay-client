@@ -97,6 +97,8 @@ function registerIpc(ipcMain) {
   ipcMain.handle('add-server', (_e, server) => config.addServer(server));
   ipcMain.handle('update-server', (_e, id, updates) => config.updateServer(id, updates));
   ipcMain.handle('delete-server', (_e, id) => {
+    const running = new Set(routes.runningRoutes().map(r => r.id));
+    if (config.getRoutes().some(r => running.has(r.id) && r.hops.includes(id))) throw new Error('請先停止使用此伺服器的路由');
     config.deleteServer(id);
     return true;
   });

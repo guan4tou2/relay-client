@@ -63,11 +63,15 @@ const missingTags = r => {
 
 
 // ---- 引擎狀態同步（getEngineStatus / onEngineStatus）----
+let engineRevision = 0;
 function applyEngineStatus(st) {
+  engineRevision++;
   if (st.state) state.splitEngine = st.state;
   if (typeof st.elevated === 'boolean') state.splitElevated = st.elevated;
   if ('tun' in st) state.splitTun = st.tun;
   if (Array.isArray(st.health)) state.splitHealth = st.health;
+  updateOverview();
+  if (state.tab === 'dashboard') renderDashStatus(runningRouteIds(), activeRouteIds());
   if (state.tab === 'split') { updateSplit(); syncTitlebar(); }
 }
 async function refreshEngineStatus() {
@@ -83,13 +87,12 @@ function syncSplitTitlebar() {
   if (running) { st.textContent = `分流引擎執行中 · ${modeTail}`; st.style.color = 'var(--good)'; }
   else if (starting) { st.textContent = '正在啟動引擎…'; st.style.color = 'var(--amber)'; }
   else { st.textContent = '分流引擎未執行'; st.style.color = 'var(--text3)'; }
+  st.title = st.textContent;
   $('markArc').setAttribute('stroke', running ? '#7fe3bd' : 'rgba(255,255,255,.55)');
 }
 // 標題列那顆「新增」是分頁的新增，不是永遠的「新增路由」——伺服器頁與憑證頁
 // 各有自己的新增對象，掛著「新增路由」按下去會跑去開路由面板。
 // 沒列在這裡的分頁（紀錄、設定）沒有新增動作，整顆隱藏。
-// 標籤字數不一（新增伺服器 5 字、新增路由 4 字），btnAdd 因此給了固定 min-width：
-// 不然按鈕一變寬，置中的分頁列就會跟著位移，切到伺服器頁時整排會跳一下。
 const TAB_ADD = {
   dashboard: { label: '新增路由', go: () => openRoute() },
   split: { label: '新增規則', go: () => openSplitSheet() },
@@ -101,27 +104,48 @@ const tabAdd = () => TAB_ADD[state.tab] || null;
 function syncAddButton() {
   const b = $('btnAdd'); if (!b) return;
   const act = tabAdd();
-  // 用 visibility 而非 display：按鈕消失會讓置中的分頁列往右跳（紀錄、設定頁）
+  if (b.dataset.addFor === state.tab) return;
+  b.dataset.addFor = state.tab;
+  // 保留新增按鈕的位置，讓右側的通知與視窗控制固定。
   b.style.visibility = act ? 'visible' : 'hidden';
   if (!act) return;
   const label = act.label;
-  b.title = label + ' (Ctrl+N)';
+  b.title = label + ' (' + shortcut('add') + ')';
   b.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>${label}`;
 }
 
 // ---- 進入分頁 ----
-function enterSplit() { updateSplit(); refreshSplit(); }
-async function refreshSplit() {
+let browserRequested = false;
+function enterSplit() {
+  updateSplit(); refreshSplit();
+  if (!browserRequested) {
+    browserRequested = true;
+    window.api.browserInfo().then(b => { state.browser = b; if (state.tab === 'split') renderSplitEmpty(); })
+      .catch(() => { browserRequested = false; });
+  }
+}
+let pendingSplitView;
+function refreshSplit() {
+  if (pendingSplitView?.revision === splitRevision && pendingSplitView.queue === splitQueue) return pendingSplitView.promise;
+  const promise = loadSplitView().finally(()=>{
+    if (pendingSplitView?.promise === promise) pendingSplitView = null;
+  });
+  pendingSplitView = {revision:splitRevision,queue:splitQueue,promise};
+  return promise;
+}
+async function loadSplitView() {
+  await splitQueue;
+  const rev = splitRevision, engineRev = engineRevision;
   // 四個互不相干的 IPC，一起送
   const settle = p => p.then(v => v, () => null);
   const [sp, cat, list, est] = await Promise.all([
     settle(window.api.getSplit()), settle(window.api.rulesetCatalog()),
     settle(window.api.rulesetList()), settle(window.api.getEngineStatus()),
   ]);
-  applySplit(sp);
+  if (rev === splitRevision) applySplit(sp);
   if (Array.isArray(cat)) state.splitCatalog = cat;
   if (Array.isArray(list)) state.splitInstalled = list;
-  if (est) applyEngineStatus(est);
+  if (est && engineRev === engineRevision) applyEngineStatus(est);
   if (state.tab === 'split') { updateSplit(); syncTitlebar(); }
 }
 
@@ -200,6 +224,7 @@ function buildSplit() {
       <div id="spSimResult"></div>
     </div>
 
+    <div id="ruleActions" class="rc-tools"></div>
     <div id="spTableWrap" style="background:var(--card);border:1px solid var(--sep);border-radius:16px;overflow-x:auto;flex-shrink:0;transition:opacity .3s">
       <div id="spRulesTable"></div>
     </div>
@@ -219,7 +244,9 @@ function buildSplit() {
   };
   $('spSimHost').addEventListener('input', e => { state.splitSimHost = e.target.value; });
   $('spSimHost').addEventListener('keydown', e => { if (e.key === 'Enter') runSplitSim(); });
-  $('spSearch').addEventListener('input', e => { state.splitSearch = e.target.value; renderSplitRules(); });
+  $('spSearch').addEventListener('input', e => { state.splitSearch = e.target.value;
+    clearTimeout(ruleSearchTimer);
+    ruleSearchTimer = setTimeout(() => { $('spTableWrap').scrollTop = 0; renderSplitRules(); }, 120); });
 }
 
 // ---- 動態值套用 ----
@@ -274,7 +301,7 @@ function updateSplit() {
   setDisp('spRulesHead', has); $('spRulesHead').style.display = has ? 'flex' : 'none';
   $('spTableWrap').style.display = has ? 'block' : 'none';
   $('spTableWrap').style.opacity = ruleMode ? '1' : '.45';
-  $('spTools').style.display = state.splitRules.length >= 10 ? 'flex' : 'none';
+  $('spTools').style.display = has ? 'flex' : 'none';
   $('spSimToggle').style.display = has ? 'flex' : 'none';
   $('spSimPanel').style.display = (has && state.splitSimOpen) ? 'flex' : 'none';
 
@@ -295,14 +322,16 @@ function renderSplitModes() {
 
 async function setSplitMode(mode) {
   if (state.splitMode === mode) return;
-  if (mode === 'global' && !state.splitGlobalTarget) {
-    const first = state.routes[0];
-    if (!first) { flash('請先建立一條路由', 'var(--amber)'); return; }
-    state.splitGlobalTarget = first.id;
+  if (mode === 'global') {
+    const choices = state.routes.filter(r => r.enabled !== false);
+    if (!choices.length) return flash('請先建立並啟用一條路由', 'var(--amber)');
+    const choice = await askAction('選擇全域路由', '<label>全域流量將使用 ' +
+      routePicker(choices, state.splitGlobalTarget || state.sel) + '</label>', '確認切換');
+    if (!choice) return;
+    state.splitGlobalTarget = choice.get('target');
   }
   state.splitMode = mode;
   updateSplit();
-  // 不再另外跳 toast：模式切換後上方的通知列已經寫明現況，兩個一起出現是重複
   await persistSplit({ mode, globalTarget: state.splitGlobalTarget });
 }
 
@@ -333,7 +362,7 @@ function renderSplitFilter() {
   const el = $('spFilterSeg'); if (!el) return;
   el.innerHTML = ['全部', '程式', '目的地', '走代理', '直連', '封鎖'].map(f =>
     `<button data-sfilter="${esc(f)}" style="border:none;cursor:pointer;height:26px;padding:0 10px;border-radius:6px;font-size:12px;white-space:nowrap;${segCss(state.splitFilter === f)}">${f}</button>`).join('');
-  el.querySelectorAll('[data-sfilter]').forEach(b => b.onclick = () => { state.splitFilter = b.dataset.sfilter; renderSplitFilter(); renderSplitRules(); });
+  el.querySelectorAll('[data-sfilter]').forEach(b => b.onclick = () => { state.splitFilter = b.dataset.sfilter; $('spTableWrap').scrollTop = 0; renderSplitFilter(); renderSplitRules(); });
 }
 
 function splitVisibleRules() {
@@ -353,8 +382,10 @@ const SPLIT_MINW = 26 + 26 + 150 + 110 + SPLIT_ACTW + 32;
 
 function renderSplitRules() {
   const el = $('spRulesTable'); if (!el) return;
+  const wrap = $('spTableWrap');
+  wrap.onscroll = null;
+  renderRuleTools();
   if (!state.splitRules.length) { el.innerHTML = ''; return; }
-  const active = splitActive();
   const visible = splitVisibleRules();
 
   const header = `<div style="display:flex;align-items:center;padding:9px 16px;border-bottom:1px solid var(--sep);font-size:11px;color:var(--text3);font-weight:600;letter-spacing:.3px;min-width:${SPLIT_MINW}px">
@@ -380,30 +411,30 @@ function renderSplitRules() {
     </span>
   </div>`;
 
-  const rowsHtml = visible.map(r => {
-    const idx = state.splitRules.indexOf(r) + 1;
-    const pend = state.splitPendingDel === r.id, on = r.on !== false, isBlock = r.target === 'block';
+  const positions = new Map(state.splitRules.map((r, i) => [r, i]));
+  const rowHtml = r => {
+    const pos = positions.get(r), idx = pos + 1;
+    const on = r.on !== false, isBlock = r.target === 'block';
     const miss = missingTags(r);
     const conds = condSummary(rWhen(r));
     const name = r.name || conds.map(c => c.v).join(' · ') || '未命名規則';
     const targetLabel = isBlock ? '封鎖' : splitTargetLabel(r.target);
     const targetColor = !on ? 'var(--text3)' : isBlock ? 'var(--red)' : 'var(--text)';
     const dot = splitTargetDot(r.target, on);
-    const dotAnim = on && active && !isBlock && r.target !== 'direct' ? 'dotBeat 2.2s ease-in-out infinite' : 'none';
     const rowBg = state.splitHitId === r.id ? 'var(--accent-dim)' : on ? 'transparent' : 'var(--fill2)';
-    const pos = state.splitRules.indexOf(r);
+    const warning = ruleWarnings.get(r.id);
     return `<div data-srid="${esc(r.id)}" draggable="true" class="hvFill2" style="display:flex;align-items:center;padding:10px 16px;border-bottom:1px solid var(--sep);font-size:12.5px;min-width:${SPLIT_MINW}px;background:${rowBg};box-shadow:${miss.length ? 'inset 3px 0 0 var(--amber)' : 'none'};cursor:grab;color:${on ? 'var(--text)' : 'var(--text3)'};transition:background .3s">
-      <span style="width:26px;flex-shrink:0;display:flex;align-items:center;color:var(--text3)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 7h.01M8 12h.01M8 17h.01M16 7h.01M16 12h.01M16 17h.01"></path></svg></span>
+      <input type="checkbox" aria-label="選取第 ${idx} 條規則" data-sact="pick" ${ruleSelection.has(r.id) ? 'checked' : ''} style="margin:0 12px 0 0;width:14px;flex-shrink:0">
       <span style="width:26px;flex-shrink:0;font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-size:11.5px;color:var(--text3)">${idx}</span>
       <span style="flex:1.3 1 0;min-width:150px;padding-right:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
-        <span title="${esc(name)}" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(name)}</span>
+        <span title="${esc(warning || name)}" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${warning ? '<span style="color:var(--amber)">⚠ ' + esc(warning) + ' · </span>' : ''}${esc(name)}</span>
         <span style="display:flex;gap:5px;flex-wrap:wrap;min-width:0">${conds.map(c => {
           const st = condChipStyle(c.k);
           return `<span title="${esc(c.full)}" style="display:inline-flex;align-items:center;gap:4px;max-width:100%;height:18px;padding:0 6px;border-radius:5px;background:${st.bg};color:${st.color};font-size:10.5px;white-space:nowrap;overflow:hidden"><span style="font-weight:700;letter-spacing:.2px;flex-shrink:0">${esc(c.k)}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(c.v)}</span></span>`;
         }).join('')}</span>
       </span>
       <span style="flex:1 1 0;min-width:110px;padding-right:10px;box-sizing:border-box;display:flex;align-items:center;gap:7px">
-        <span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:${dot};animation:${dotAnim}"></span>
+        <span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:${dot}"></span>
         <span title="${esc(targetLabel)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${targetColor}">${esc(targetLabel)}</span>
         ${miss.length ? `<button data-sact="dl" class="hvBright" style="flex-shrink:0;height:22px;padding:0 9px;border:none;border-radius:6px;background:var(--amber);color:var(--on-amber);font-size:10.5px;font-weight:600;cursor:pointer;white-space:nowrap">下載規則庫</button>` : ''}
       </span>
@@ -412,12 +443,10 @@ function renderSplitRules() {
         <button data-sact="up" title="上移一列" aria-label="上移一列" ${pos === 0 ? 'disabled' : ''} style="width:22px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:${pos === 0 ? 'not-allowed' : 'pointer'};opacity:${pos === 0 ? '.35' : '1'};display:flex;align-items:center;justify-content:center;flex-shrink:0" class="${pos === 0 ? '' : 'hvAcc'}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 14 12 8 18 14"></polyline></svg></button>
         <button data-sact="down" title="下移一列" aria-label="下移一列" ${pos === state.splitRules.length - 1 ? 'disabled' : ''} style="width:22px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:${pos === state.splitRules.length - 1 ? 'not-allowed' : 'pointer'};opacity:${pos === state.splitRules.length - 1 ? '.35' : '1'};display:flex;align-items:center;justify-content:center;flex-shrink:0" class="${pos === state.splitRules.length - 1 ? '' : 'hvAcc'}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 10 12 16 18 10"></polyline></svg></button>
         <button data-sact="edit" class="hvAcc" title="編輯規則" aria-label="編輯規則" style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L20 8l-4-4L4 16v4z"></path></svg></button>
-        <button data-sact="del" class="hvRed" title="${pend ? '再按一次確認刪除' : '刪除規則'}" style="width:26px;height:26px;border:none;border-radius:7px;background:${pend ? 'var(--red)' : 'var(--fill2)'};color:${pend ? 'var(--on-red)' : 'var(--red)'};cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0">${pend
-          ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"></path></svg>'
-          : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>'}</button>
+        <button data-sact="del" class="hvRed" title="刪除規則" style="width:26px;height:26px;border:none;border-radius:7px;background:var(--fill2);color:var(--red);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></button>
       </span>
     </div>`;
-  }).join('');
+  };
 
   const noVisible = visible.length === 0
     ? `<div style="padding:26px 20px;text-align:center;color:var(--text3);font-size:12.5px;border-bottom:1px solid var(--sep)">沒有符合篩選條件的規則</div>` : '';
@@ -435,36 +464,59 @@ function renderSplitRules() {
     <span style="width:${SPLIT_ACTW}px;flex-shrink:0;display:flex;justify-content:flex-end"><button id="spDefaultChange" class="hvAccDim" style="height:26px;padding:0 11px;border:1px solid var(--sep);border-radius:8px;background:var(--card);color:var(--accent);font-size:11.5px;font-weight:500;cursor:pointer;white-space:nowrap">變更</button></span>
   </div>`;
 
-  el.innerHTML = header + builtin + rowsHtml + noVisible + defaultRow;
-
-  const lanBtn = el.querySelector('[data-lan]');
-  if (lanBtn) lanBtn.onclick = () => toggleLanDirect();
-  el.querySelectorAll('[data-srid]').forEach(row => {
-    const rid = row.dataset.srid;
-    row.addEventListener('dragstart', () => { state.splitDrag = rid; });
-    row.addEventListener('dragover', e => e.preventDefault());
-    row.addEventListener('drop', e => {
-      e.preventDefault();
-      const from = state.splitRules.findIndex(x => x.id === state.splitDrag);
-      const to = state.splitRules.findIndex(x => x.id === rid);
-      state.splitDrag = null;
-      if (from < 0 || from === to) return;
-      const arr = [...state.splitRules];
-      arr.splice(to, 0, arr.splice(from, 1)[0]);
-      state.splitRules = arr;
-      renderSplitRules(); persistSplit({ rules: state.splitRules });
-    });
-    row.querySelector('[data-sact="toggle"]').onclick = e => { e.stopPropagation(); state.splitRules = state.splitRules.map(x => x.id === rid ? { ...x, on: x.on === false } : x); updateSplit(); persistSplit({ rules: state.splitRules }); };
-    ['up', 'down'].forEach(dir => {
-      const b = row.querySelector(`[data-sact="${dir}"]`);
-      if (b && !b.disabled) b.onclick = e => { e.stopPropagation(); moveSplitRule(rid, dir === 'up' ? -1 : 1); };
-    });
-    row.querySelector('[data-sact="edit"]').onclick = e => { e.stopPropagation(); openSplitSheet(rid); };
-    row.querySelector('[data-sact="del"]').onclick = e => { e.stopPropagation(); splitDeleteRule(rid); };
-    const dl = row.querySelector('[data-sact="dl"]');
-    if (dl) dl.onclick = e => { e.stopPropagation(); installRuleSets(missingTags(state.splitRules.find(x => x.id === rid))); };
-  });
-  if ($('spDefaultChange')) $('spDefaultChange').onclick = e => { e.stopPropagation(); openMenu('split-default', $('spDefaultChange')); };
+  const virtual = visible.length > 100;
+  const height = 72;
+  wrap.classList.toggle('rc-window', virtual);
+  let last = -1;
+  const draw = () => {
+    const start = virtual ? Math.min(visible.length - 1, Math.max(0, Math.floor(wrap.scrollTop / height) - 5)) : 0;
+    if (last === start) return;
+    last = start;
+    const end = virtual ? Math.min(visible.length, start + 14 + Math.ceil(wrap.clientHeight / height)) : visible.length;
+    const chunks = [header, builtin];
+    if (start) chunks.push(`<div style="height:${start*height}px"></div>`);
+    chunks.push(...visible.slice(start, end).map(rowHtml));
+    if (end < visible.length) chunks.push(`<div style="height:${(visible.length-end)*height}px"></div>`);
+    if (noVisible) chunks.push(noVisible);
+    chunks.push(defaultRow);
+    reconcileRows(el, chunks);
+  };
+  draw();
+  if (virtual) {
+    wrap.onscroll = draw;
+    const hit = state.splitHitId && visible.findIndex(r => r.id === state.splitHitId);
+    if (hit != null && hit >= 0) { wrap.scrollTop = hit * height; draw(); }
+  }
+  el.ondragstart = e => { state.splitDrag = e.target.closest('[data-srid]')?.dataset.srid; };
+  el.ondragover = e => e.preventDefault();
+  el.ondragend = () => { state.splitDrag = null; };
+  el.ondrop = e => {
+    e.preventDefault();
+    const from = state.splitRules.findIndex(r => r.id === state.splitDrag);
+    const to = state.splitRules.findIndex(r => r.id === e.target.closest('[data-srid]')?.dataset.srid);
+    state.splitDrag = null;
+    if (from < 0 || to < 0 || from === to) return;
+    const arr = [...state.splitRules];
+    arr.splice(to, 0, arr.splice(from, 1)[0]);
+    commitRules(arr);
+  };
+  el.onclick = e => {
+    if (e.target.closest('[data-lan]')) return toggleLanDirect();
+    if (e.target.closest('#spDefaultChange')) return openMenu('split-default', $('spDefaultChange'));
+    const rid = e.target.closest('[data-srid]')?.dataset.srid;
+    if (!rid) return;
+    switch (e.target.closest('[data-sact]')?.dataset.sact) {
+      case 'pick':
+        if (ruleSelection.has(rid)) ruleSelection.delete(rid); else ruleSelection.add(rid);
+        renderRuleTools(); break;
+      case 'toggle': commitRules(state.splitRules.map(r => r.id === rid ? { ...r, on: r.on === false } : r)); break;
+      case 'up': moveSplitRule(rid, -1); break;
+      case 'down': moveSplitRule(rid, 1); break;
+      case 'edit': openSplitSheet(rid); break;
+      case 'del': splitDeleteRule(rid); break;
+      case 'dl': installRuleSets(missingTags(state.splitRules.find(r => r.id === rid))); break;
+    }
+  };
 }
 
 // 順序決定命中優先，拖曳不是每個人都用得順手（也不能用鍵盤）
@@ -474,16 +526,14 @@ function moveSplitRule(rid, delta) {
   if (from < 0 || to < 0 || to >= state.splitRules.length) return;
   const arr = [...state.splitRules];
   [arr[from], arr[to]] = [arr[to], arr[from]];
-  state.splitRules = arr;
-  renderSplitRules(); persistSplit({ rules: arr });
+  commitRules(arr);
 }
 
 async function toggleLanDirect() {
   state.splitLanDirect = !state.splitLanDirect;
   updateSplit();
   await persistSplit({ lanDirect: state.splitLanDirect });
-  flash(state.splitLanDirect ? '已啟用本機與內網保護' : '已停用本機與內網保護——內網流量將依下方規則處理',
-    state.splitLanDirect ? undefined : 'var(--amber)');
+
 }
 
 function renderSplitEmpty() {
@@ -591,14 +641,7 @@ function simResultHtml({ host, bg, color, icon, title, sub, note }) {
 }
 
 function splitDeleteRule(rid) {
-  if (state.splitPendingDel !== rid) {
-    state.splitPendingDel = rid; renderSplitRules();
-    setTimeout(() => { if (state.splitPendingDel === rid) { state.splitPendingDel = null; renderSplitRules(); } }, 2500);
-    return;
-  }
-  state.splitPendingDel = null;
-  state.splitRules = state.splitRules.filter(x => x.id !== rid);
-  updateSplit(); persistSplit({ rules: state.splitRules });
+  commitRules(state.splitRules.filter(x => x.id !== rid));
 }
 
 // ---- 規則庫下載 ----
@@ -644,7 +687,7 @@ async function attemptSplitEngineStart() {
   let r;
   try { r = await window.api.engineStart(); } catch (e) { r = { ok: false, error: e.message }; }
   if (op !== engineOp) return;   // 途中被停止了
-  if (r && r.ok) { state.splitEngine = 'running'; await refreshEngineStatus(); updateSplit(); syncTitlebar(); flash('分流引擎已啟動'); return; }
+  if (r && r.ok) { state.splitEngine = 'running'; applyProblem('split'); await refreshEngineStatus(); updateSplit(); syncTitlebar(); flash('分流引擎已啟動'); return; }
   state.splitEngine = 'off'; updateSplit(); syncTitlebar();
   if (r && r.cancelled) return;
   if (r && r.needElevation) { state.splitUac = true; renderSplitUac(); return; }
@@ -675,27 +718,55 @@ function applySplit(sp) {
 
 // 畫面是先改、後存的。存失敗時要講，並把畫面拉回實際存著的規則 ——
 // 否則畫面上的規則跟引擎實際執行的不一樣，使用者完全不會知道。
-async function persistSplit(patch) {
-  try {
-    const merged = await window.api.saveSplit(patch);
-    applySplit(merged);
-    if (merged && merged.engineError) flash('規則已儲存，但分流引擎無法套用：' + merged.engineError, 'var(--red)');
-    if (state.tab === 'split') updateSplit();
-    return true;
-  } catch (e) {
-    flash('儲存分流設定失敗：' + (e && e.message || e), 'var(--red)');
-    try { applySplit(await window.api.getSplit()); } catch (err) {}
-    if (state.tab === 'split') updateSplit();
-    if (state.tab === 'settings') refreshSettings();
-    return false;
-  }
+let splitRevision = 0, splitQueue = Promise.resolve();
+function persistSplit(patch) {
+  const rev = ++splitRevision;
+  $('engineNow').textContent = '分流 · 儲存中…';
+  const save = async () => {
+    try {
+      const merged = await window.api.saveSplit(patch);
+      if (merged.engineError) applyProblem('split', '已儲存，分流未套用 · ' + merged.engineError, retrySplit);
+      if (rev === splitRevision) {
+        applySplit(merged);
+        if (!merged.engineError) {
+          if (splitRunning()) applyProblem('split');
+          flash(splitRunning() ? '分流設定已生效' : '已儲存，啟動分流引擎後生效');
+        }
+      }
+      return !merged.engineError;
+    } catch (e) {
+      if (rev === splitRevision) {
+        try {
+          const saved = await window.api.getSplit();
+          if (rev === splitRevision) applySplit(saved);
+        } catch { applyProblem('split', '請重新讀取分流設定', refreshSplit); }
+      }
+      if (rev === splitRevision) ruleUndo = null;
+      flash('儲存分流設定失敗 · ' + e.message, 'var(--red)');
+      return false;
+    } finally {
+      if (rev === splitRevision) {
+        renderSidebar(); updateOverview();
+        if (state.tab === 'split') updateSplit();
+        if (state.tab === 'settings') refreshSettings();
+      }
+    }
+  };
+  const result = splitQueue.then(save, save);
+  splitQueue = result.then(() => {}, () => {});
+  return result;
+}
+
+async function retrySplit() {
+  if (splitRunning()) await persistSplit({});
+  else await attemptSplitEngineStart();
 }
 
 // ---- 下拉選單（接 openMenu）----
 function splitTargetOptions(cur, pick, includeBlock = true, includeDirect = true) {
   const opts = [
     ...(includeDirect ? [{ id: 'direct' }] : []),
-    ...state.routes.map(r => ({ id: r.id })),
+    ...state.routes.filter(r => r.enabled !== false).map(r => ({ id: r.id })),
     ...(includeBlock ? [{ id: 'block' }] : []),
   ];
   return opts.map(o => ({
@@ -709,7 +780,7 @@ function splitMenuItems(kind) {
   if (kind === 'split-default') {
     return splitTargetOptions(state.splitDefaultTarget, id => {
       state.splitDefaultTarget = id; closeMenu(); updateSplit();
-      persistSplit({ defaultTarget: id }); flash('已更新規則外流量走向');
+      persistSplit({ defaultTarget: id });
     }, false);
   }
   if (kind === 'split-global') {
@@ -761,15 +832,16 @@ function setDraftWhen(patch) {
 }
 function openSplitSheet(id) {
   const r = id ? state.splitRules.find(x => x.id === id) : null;
-  closeAllSheets();
+  if (!closeAllSheets()) return;
   state.splitSheet = true; state.splitEditing = id || null; closeMenu();
   const w = r ? JSON.parse(JSON.stringify(rWhen(r))) : {};
   state.splitDraft = { name: r ? (r.name || '') : '', when: w, target: r ? r.target : (state.routes[0] ? state.routes[0].id : 'direct'), error: '' };
   state.splitOpenConds = { app: !!w.app, dest: !!w.dest || !r, port: !!w.port, net: !!w.network };
   renderSplitSheet();
+  trackDraft('spSheetSave');
   loadSplitProcs();
 }
-function closeSplitSheet() { state.splitSheet = false; closeMenu(); $('splitSheetMount').innerHTML = ''; }
+function closeSplitSheet() { if (!discardDraft()) return false; state.splitSheet = false; closeMenu(); $('splitSheetMount').innerHTML = ''; }
 async function loadSplitProcs() {
   try { const list = await window.api.listProcesses(); if (Array.isArray(list)) state.splitProcs = list; } catch {}
 }
@@ -946,11 +1018,15 @@ async function saveSplitRule() {
   const id = state.splitEditing || 'r' + Date.now();
   const prev = state.splitEditing ? state.splitRules.find(r => r.id === id) : null;
   const rec = { id, name: d.name || '', on: prev ? prev.on !== false : true, target: d.target, when: clean };
-  state.splitRules = state.splitEditing ? state.splitRules.map(r => r.id === id ? rec : r) : [...state.splitRules, rec];
-  closeSplitSheet();
-  updateSplit();
-  persistSplit({ rules: state.splitRules });
-  flash(state.splitEditing ? '規則已更新' : '已新增規則');
+  const next = state.splitEditing ? state.splitRules.map(r => r.id === id ? rec : r) : [...state.splitRules, rec];
+  const save = $('spSheetSave');
+  if (save.disabled) return;
+  save.disabled = true;
+  try {
+    if (!await commitRules(next)) return;
+    if (state.splitDraft === d) { finishDraft(); closeSplitSheet(); }
+    rememberEdit('split', id);
+  } finally { save.disabled = false; }
 
   // 規則引用了還沒下載的規則庫 → 立刻問要不要下載
   const miss = missingTags(rec);

@@ -24,8 +24,8 @@ async function exportData() {
 function doExport(servers, routes, withPass) {
   // id 一定要帶：路由的 hops 存的是伺服器 id，匯入端要靠它把跳點對回新建的伺服器
   const pick = s => withPass
-    ? { id: s.id, name: s.name, host: s.host, port: s.port, type: s.type, note: s.note, username: s.username, password: s.password }
-    : { id: s.id, name: s.name, host: s.host, port: s.port, type: s.type, note: s.note };
+    ? { id: s.id, name: s.name, host: s.host, port: s.port, type: s.type, group: s.group, favorite: !!s.favorite, note: s.note, username: s.username, password: s.password }
+    : { id: s.id, name: s.name, host: s.host, port: s.port, type: s.type, group: s.group, favorite: !!s.favorite, note: s.note };
   const payload = { servers: servers.map(pick), routes, exportedAt: new Date().toISOString(), includesPasswords: !!withPass };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -86,7 +86,7 @@ async function doImport(servers, routes, overwrite) {
       const dup = curServers.find(c => c.host === s.host && String(c.port) === String(s.port));
       if (dup) idMap.set(s.id, dup.id);   // 略過或覆蓋都沿用現有那台
       if (dup && !overwrite) { skipped++; continue; }
-      const rec = { name: s.name || s.host, host: s.host, port: s.port, type: s.type || 'socks5', username: s.username || '', password: s.password || '', note: s.note || '' };
+      const rec = { group: String(s.group || '').slice(0, 48), favorite: !!s.favorite, name: s.name || s.host, host: s.host, port: s.port, type: s.type || 'socks5', username: s.username || '', password: s.password || '', note: s.note || '' };
       if (dup) await window.api.updateServer(dup.id, rec);
       else { const added = await window.api.addServer(rec); if (s.id && added) idMap.set(s.id, added.id); }
       ns++;

@@ -50,7 +50,7 @@ function registerIpc(ipcMain) {
   ipcMain.handle('launch-instance', async (_e, d = {}) => {
     try {
       const def = config.getRoutes().find(r => r.id === d.routeId);
-      if (!def) return { ok: false, error: '找不到該路由' };
+      if (!def || def.enabled === false) return { ok: false, error: '找不到該路由或路由已停用' };
       const r = routes.resolveRoute(def);
       if (!r.hops || r.hops.length === 0) return { ok: false, error: '此路由沒有有效跳點（先在路由裡加伺服器）' };
       if (d.mode !== 'browser') {

@@ -52,14 +52,39 @@ button:focus-visible,[tabindex]:focus-visible,label:focus-visible{outline:2px so
 ::-webkit-scrollbar-thumb{background:var(--fill);border-radius:4px}
 ::-webkit-scrollbar-track{background:transparent}
 
-@keyframes ringPulse{0%,100%{opacity:.3;transform:scale(1)}50%{opacity:.08;transform:scale(1.1)}}
+#powerBtn {
+  --tint:color-mix(in srgb,currentColor 14%,transparent);
+  width:84px; height:84px; flex:none; position:relative; display:grid; place-items:center;
+  border:0; border-radius:50%; color:var(--text2); cursor:pointer;
+  background:radial-gradient(circle,var(--card) 43%,var(--tint) 69%,transparent 70%);
+  box-shadow:inset 0 0 0 1px var(--tint);
+}
+#powerBtn::before {
+  content:""; position:absolute; inset:7px; border-radius:50%; background:currentColor;
+  mask:radial-gradient(closest-side,transparent 87%,black 90% 97%,transparent);
+}
+#powerBtn:not(:disabled):hover { box-shadow:0 0 0 4px var(--tint); }
+#powerBtn[data-state=running] { color:var(--good); }
+#powerBtn[data-state=running]::before { background:conic-gradient(from 35deg,currentColor, #39c9ba 33%,currentColor 63%,currentColor); }
+#powerBtn[data-state=failing] { color:var(--red); }
+#powerBtn path { display:none; }
+#powerBtn:not([data-state=running],[data-state=failing]) path:first-child,
+#powerBtn[data-state=running] path:nth-child(2),
+#powerBtn[data-state=failing] path:last-child { display:block; }
+#powerBtn:is([data-state=connecting],[data-state=closing]) { color:var(--accent); cursor:wait; }
+#powerBtn:is([data-state=connecting],[data-state=closing])::before {
+  background:conic-gradient(from 20deg,transparent,currentColor 34%,#4ddbd0 42%,transparent 42%,transparent 50%,var(--tint) 55%,currentColor 94%,transparent 94%);
+  animation:spinArc 1.2s steps(36) infinite;
+}
+#powerBtn[data-state=closing]::before { animation-direction:reverse; }
+#powerBtn[data-feedback]::after {
+  content:""; position:absolute; inset:5px; border:2px solid; border-radius:50%; pointer-events:none;
+  animation:signalWave .55s ease-out both;
+}
+#powerBtn[data-feedback] svg { animation:signalPop .36s ease-out; }
+@keyframes signalWave { from { transform:scale(.78); opacity:.7 } to { transform:scale(1.36); opacity:0 } }
+@keyframes signalPop { from { transform:scale(.45); opacity:0 } 65% { transform:scale(1.15) } }
 @keyframes spinArc{to{transform:rotate(360deg)}}
-@keyframes nodeBeat{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
-@keyframes ripple{0%{transform:scale(1);opacity:.5}70%{opacity:0}100%{transform:scale(1.35);opacity:0}}
-@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
-@keyframes dotBeat{0%,100%{box-shadow:0 0 0 2px rgba(47,158,120,.30)}50%{box-shadow:0 0 0 6px rgba(47,158,120,.06)}}
-@keyframes arcSettle{0%{transform:rotate(0deg);animation-timing-function:cubic-bezier(.3,0,.35,1)}62%{transform:rotate(372deg);animation-timing-function:cubic-bezier(.34,1.2,.64,1)}80%{transform:rotate(352deg);animation-timing-function:cubic-bezier(.34,1.1,.64,1)}91%{transform:rotate(362.5deg)}97%{transform:rotate(359deg)}100%{transform:rotate(360deg)}}
-@keyframes hopFlow{0%{stroke-dashoffset:16}100%{stroke-dashoffset:0}}
 @keyframes sheetIn{from{transform:translateX(28px);opacity:0}to{transform:translateX(0);opacity:1}}
 @keyframes toastIn{from{transform:translateY(8px);opacity:0}to{transform:translateY(0);opacity:1}}
 @keyframes fadeUp{from{transform:translateY(6px);opacity:0}to{transform:translateY(0);opacity:1}}
@@ -83,3 +108,76 @@ button:focus-visible,[tabindex]:focus-visible,label:focus-visible{outline:2px so
 
 /* 斷線保護橫幅的盾牌圖示進場（設計稿 v7b）*/
 @keyframes shieldIn{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+
+
+/* Shared controls for overview, lists and confirmation dialogs */
+:root { --rc-pad: 16px; --rc-radius: 9px; --rc-control: 32px; }
+.rc-bar, .rc-tools, .rc-note {
+  display: flex; align-items: center; gap: 8px; color: var(--text2);
+  font-size: 12.5px; line-height: 1.5;
+}
+.rc-tools { flex-wrap: wrap; }
+.rc-bar {
+  background: var(--panel); border-bottom: 1px solid var(--sep);
+  padding: 4px var(--rc-pad); flex: none;
+}
+.rc-bar[hidden], .rc-tools[hidden] { display: none; }
+.rc-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#engineNow { margin-left: auto; }
+.rc-on, .rc-bar button.rc-on { color: var(--good); font-weight: 600; }
+#applyNotice { color: var(--amber); }
+#applyReason { white-space: normal; max-height: 64px; overflow: auto; }
+#applyRetry { margin-left: auto; }
+.rc-tools :is(button,input,select), .rc-bar button, .rc-dialog select, .rc-star {
+  color: var(--text); background: var(--fill2); font: inherit;
+  border: 1px solid var(--sep); border-radius: var(--rc-radius);
+  min-height: var(--rc-control); padding: 4px 10px; max-width: 100%;
+}
+.rc-tools select, .rc-dialog select { background: var(--card); }
+.rc-tools button, .rc-star, .rc-bar button { cursor: pointer; white-space: nowrap; }
+.rc-bar button { min-height: 28px; border-color: transparent; }
+.rc-tools button:hover, .rc-bar button:hover, .rc-star:hover { background: var(--accent-dim); color: var(--accent); }
+.rc-tools button:disabled { cursor: wait; opacity: .6; }
+.rc-tools button.rc-primary { color: var(--on-accent); background: var(--accent); }
+.rc-dialog {
+  background: var(--panel); color: var(--text); border-radius: 16px;
+  width: min(430px, 88vw); padding: 24px; border: 1px solid var(--sep);
+  box-shadow: 0 18px 50px #0003; font-size: 14px;
+}
+.rc-dialog::backdrop { background: #090d1866; }
+.rc-dialog form { display: grid; gap: 16px; }
+.rc-dialog strong { font-size: 17px; overflow-wrap: anywhere; }
+.rc-dialog p { margin: 0; color: var(--text2); }
+.rc-dialog .rc-tools { justify-content: flex-end; }
+.rc-window { max-height: 54vh; overflow-y: auto; overflow-anchor: none; }
+.rc-window [data-srid] { height: 72px; box-sizing: border-box; overflow: hidden; }
+.rc-window [data-srid] > span:nth-child(3) > span:last-child { flex-wrap: nowrap !important; overflow: hidden; }
+#spRulesHead, #spTools, .rc-traffic > div { flex-wrap: wrap; }
+#spFilterSeg { flex-wrap: wrap; }
+.rc-metrics {
+  display: grid !important; grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 8px !important; padding: 0 0 6px !important; border: none !important;
+}
+.rc-metrics > div { background: var(--fill2); padding: 10px; border-radius: 10px; }
+.rc-metrics > div > span:first-child { font-size: 12px !important; color: var(--text2) !important; }
+.rc-metrics > div > span:last-child { font-size: clamp(13px, 1.5vw, 17px) !important; }
+.rc-sub { display: block; font: 11px/1.6 system-ui; color: var(--text2); overflow: hidden; text-overflow: ellipsis; }
+.rc-star { flex: none; width: 30px; color: var(--text2); padding: 0; border: none; background: transparent; font-size: 18px; }
+.rc-star[aria-pressed=true] { color: var(--amber); }
+#srvGroup { max-width: 170px; }
+#view-guide > div { min-height: min-content; }
+@media (max-width: 940px) {
+  .titlebar { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::after, *::before { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+#routeList [data-act], #view-servers [data-stest], #view-servers [data-sedit], #view-servers [data-sdel] {
+  min-height: 32px;
+}
+
+#routeList [data-rid] > div:nth-child(2) { flex-wrap: wrap; }
+
+#goalPick [aria-pressed=true] { background: var(--accent-dim); color: var(--accent); border-color: currentColor; }
+#goalHelp { max-width: 420px; }
