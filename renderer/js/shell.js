@@ -283,6 +283,7 @@ function showTab(tab) {
   state.tab = tab; updateStudio(tab);
   for (const name of ['monitor','diagnostics']) $('view-'+name).hidden = name !== tab;
   if (tab === 'diagnostics') renderDiagnostics();
+  activeMonitor?.dispose();
   if (tab === 'monitor') startMonitor();
   else $('view-monitor').replaceChildren();
   if (tab === 'settings') refreshActivity();
