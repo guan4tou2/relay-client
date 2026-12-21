@@ -34,3 +34,8 @@ jobs:
       - name: Electron UI, encrypted restore and large lists
         if: runner.os == 'Windows'
         run: npm run test:renderer
+      - name: Electron monitor background and restore
+        if: runner.os == 'Windows'
+        env:
+          RELAY_MONITOR_QA: '1'
+        run: npm run test:renderer

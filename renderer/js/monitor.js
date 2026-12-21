@@ -1,5 +1,6 @@
 'use strict';
 
+let activeMonitor = null;
 function startMonitor() {
   const root = $('view-monitor');
   let masked = localStorage.maskFlows === '1', paused = false, history = false;
@@ -67,19 +68,78 @@ function startMonitor() {
   $('flowPrev').onclick = ()=>{ page--; draw(); };
   $('flowNext').onclick = ()=>{ page++; draw(); };
   $('flowPrivacy').onclick = ()=>{ masked = !masked; localStorage.maskFlows = masked?'1':'0'; filters(); draw(); };
-  $('flowPause').onclick = e=>{ paused = !paused; e.currentTarget.textContent = paused?'繼續更新':'暫停更新'; };
+  $('flowPause').onclick = e=>{
+    paused = !paused;
+    e.currentTarget.textContent = paused?'繼續更新':'暫停更新';
+    refresh();
+  };
   $('flowHistory').onclick = e=>{ history = !history; page=0; e.currentTarget.textContent=history?'返回即時連線':'引擎命中'; draw(); };
+  // Background timers may be suspended. Consume zero-count events locally
+  // and invalidate any older IPC snapshot still in flight.
+  let timer, revision = 0, reading = false, queued = false;
+  const closedRoutes = new Set();
+  let runningDuringRead = null;
+  const visible = () => list.isConnected && !paused && !document.hidden && !$('summaryMode');
+  function refresh() {
+    clearTimeout(timer);
+    revision++;
+    queued = visible();
+    if (queued && !reading) void poll();
+  }
   async function poll() {
-    if (!list.isConnected) return;
-    if (!paused && !document.hidden && !$('summaryMode')) {
-      try {
-        const next = await window.api.connections();
-        if (!paused && !$('summaryMode') && list.isConnected) { data = next; draw(); }
-      } catch {
-        if (list.isConnected) { data={rows:[],hits:[]}; draw(); $('flowNote').textContent='讀取失敗，正在重試…'; }
+    if (!visible() || reading) return;
+    const current = revision;
+    closedRoutes.clear();
+    runningDuringRead = null;
+    reading = true;
+    queued = false;
+    try {
+      const next = await window.api.connections();
+      if (current === revision && visible()) {
+        // A late response must not resurrect closed rows or discard other routes.
+        data = { ...next, rows:next.rows.filter(row=>!closedRoutes.has(row.route) &&
+          (!runningDuringRead || runningDuringRead.has(row.route))) };
+        draw();
+      }
+    } catch {
+      if (current === revision && visible()) {
+        $('flowNote').textContent='讀取失敗，正在重試…';
+      }
+    } finally {
+      reading = false;
+      if (visible()) {
+        if (queued) void poll();
+        else timer = setTimeout(poll,1500);
       }
     }
-    if (list.isConnected) setTimeout(poll,1500);
   }
-  refreshRuntime(); filters(); draw(); poll();
+  function prune(keep) {
+    if (paused) return;
+    const rows = data.rows.filter(keep);
+    if (rows.length !== data.rows.length) {
+      data.rows = rows;
+      if (!history) draw();
+    }
+  }
+  document.addEventListener('visibilitychange',refresh);
+  window.addEventListener('focus',refresh);
+  activeMonitor = {
+    refresh,
+    empty(id) {
+      if (reading) closedRoutes.add(id);
+      prune(row=>row.route!==id);
+    },
+    routes(ids) {
+      if (reading) runningDuringRead = ids;
+      prune(row=>ids.has(row.route));
+    },
+    dispose() {
+      clearTimeout(timer);
+      revision++;
+      document.removeEventListener('visibilitychange',refresh);
+      window.removeEventListener('focus',refresh);
+      activeMonitor = null;
+    }
+  };
+  refreshRuntime(); filters(); draw(); refresh();
 }

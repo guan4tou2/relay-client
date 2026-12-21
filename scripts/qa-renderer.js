@@ -174,11 +174,108 @@ async function verifyRendererRecovery(win, read) {
   events.emit('closed');
 }
 
+async function verifyBackground(win, read) {
+  const net = require('node:net');
+  const Manager = require('../src/proxy/route-manager');
+  const manager = new Manager();
+  const listen = server => new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address().port)));
+  const upstream = net.createServer();
+  const proxyPort = await listen(upstream);
+  const spare = net.createServer();
+  const routePort = await listen(spare);
+  await new Promise(resolve=>spare.close(resolve));
+  const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
+  async function until(condition) {
+    for (let n=0;n<100;n++) { if (await read(condition)) return; await wait(40); }
+    throw Error('Not observed: '+condition);
+  }
+  let reads = 0, client, peer, lastStats;
+  ipcMain.removeHandler('live-connections');
+  ipcMain.handle('live-connections',()=>{
+    reads++;
+    return {rows:manager.connections(),hits:[]};
+  });
+  manager.on('stats',(routeId,stats)=>{
+    lastStats=stats;
+    win.webContents.send('route-stats',[{routeId,...stats}]);
+  });
+  try {
+    await manager.start({id:'r0',kind:'http',localPort:routePort,hops:[{type:'socks5',host:'127.0.0.1',port:proxyPort}]});
+    const pending = new Promise(resolve=>upstream.once('connection',sock=>sock.once('data',()=>resolve(sock))));
+    client = net.connect(routePort,'127.0.0.1');
+    client.on('error',()=>{});
+    client.write('CONNECT demo.example:443 HTTP/1.1\r\nHost: demo.example:443\r\n\r\n');
+    peer = await pending;
+    win.showInactive();
+    await until('!document.hidden');
+    await read("showTab('monitor')");
+    await until("$('flowList').textContent.includes('連線上游中')");
+    win.hide();
+    await until('document.hidden');
+    const before = reads;
+    peer.destroy();
+    await wait(1850);
+    const hidden = await read("$('flowCount').textContent");
+    console.log({hidden,backend:manager.connections().length,connections:lastStats.connections,hiddenPolls:reads-before});
+    assert.equal(lastStats.connections,0);
+    assert.equal(manager.connections().length,0);
+    assert.match(hidden,/^0 /);
+    assert.equal(reads,before);
+    win.showInactive();
+    await until("!document.hidden && $('flowCount').textContent.startsWith('0 ')");
+    await wait(250);
+    assert(reads>before,'no immediate foreground refresh');
+    console.log('Fresh foreground snapshot, background zero verified');
+
+    // Hold one response while one of two routes closes.
+    const sample = id=>({route:id,host:id+'.example',port:443,phase:'connecting',start:Date.now()});
+    let release, snapshot = [sample('r0'),sample('r1')];
+    ipcMain.removeHandler('live-connections');
+    ipcMain.handle('live-connections',()=>new Promise(resolve=>{
+      const rows = snapshot.slice();
+      release = ()=>resolve({rows,hits:[]});
+    }));
+    const request = async () => {
+      release = null;
+      await read("window.dispatchEvent(new Event('focus'))");
+      for (let n=0;!release && n<100;n++) await wait(20);
+      assert(release);
+    };
+    await request();
+    win.webContents.send('route-stats',[{routeId:'r0',connections:0}]);
+    release();
+    await until("$('flowList').textContent.includes('r1.example')");
+    assert(!await read("$('flowList').textContent.includes('r0.example')"));
+    await read("$('flowPause').click()");
+    win.hide();
+    await until('document.hidden');
+    snapshot = [];
+    win.webContents.send('route-stats',[{routeId:'r1',connections:0}]);
+    win.showInactive();
+    await until('!document.hidden');
+    assert(await read("$('flowList').textContent.includes('r1.example')"));
+    ipcMain.removeHandler('live-connections');
+    ipcMain.handle('live-connections',()=>({rows:snapshot,hits:[]}));
+    await read("$('flowPause').click()");
+    await until("$('flowCount').textContent.startsWith('0 ')");
+    snapshot = [sample('r0'),sample('r1')];
+    await read("window.dispatchEvent(new Event('focus'))");
+    await until("$('flowCount').textContent.startsWith('2 ')");
+    win.webContents.send('route-status',[{id:'r0',running:true}]);
+    await until("$('flowCount').textContent.startsWith('1 ')");
+    assert(await read("$('flowList').textContent.includes('r0.example')"));
+    console.log('Late responses, multiple routes, manual pause and route stop passed');
+  } finally {
+    client?.destroy(); peer?.destroy(); upstream.close(); await manager.stopAll(); win.hide();
+  }
+}
+
 async function run() {
   if (!idle) await storageTest();
+  const backgroundQA = process.env.RELAY_MONITOR_QA === '1';
   const size = idle ? { width:1120, height:760, frame:false } : { width:900, height:700, frame:false };
-  const win = new BrowserWindow({ ...size, show: false, paintWhenInitiallyHidden: !process.env.RELAY_HIDDEN_ONLY,
-    webPreferences: { preload: path.resolve(__dirname, '../preload.js'), backgroundThrottling: !!idle, sandbox: true, offscreen: !idle }
+  const win = new BrowserWindow({ ...size, show: false, skipTaskbar:backgroundQA, focusable:!backgroundQA, paintWhenInitiallyHidden: !backgroundQA && !process.env.RELAY_HIDDEN_ONLY,
+    webPreferences: { preload: path.resolve(__dirname, '../preload.js'), backgroundThrottling: !!idle || backgroundQA, sandbox: true, offscreen: !idle && !backgroundQA }
   });
   if (!idle) {
     // Keep hidden-window resize frames flowing on headless Windows runners.
@@ -192,6 +289,11 @@ async function run() {
   await win.loadFile(path.resolve(__dirname, '../renderer/index.html'));
   for (let i = 0; i < 100 && !await read('!!window.__boot.restLoaded'); i++) await new Promise(resolve => setTimeout(resolve, 30));
   assert(await read('!!window.__boot.restLoaded'));
+  if (backgroundQA) {
+    await verifyBackground(win,read);
+    assert.deepEqual(errors,[]);
+    return;
+  }
   if (!idle && process.env.RELAY_CRASH_QA === '1') {
     await verifyRendererRecovery(win,read);
     assert.deepEqual(errors,[]);

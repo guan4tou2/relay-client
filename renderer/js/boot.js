@@ -84,6 +84,7 @@ async function boot() {
   });
   window.api.onRouteStats(stats => {
     if (!stats || !stats.routeId) return;
+    if (stats.connections === 0) activeMonitor?.empty(stats.routeId);
     const s = state.sessions[stats.routeId];
     if (s && stats.lastAttempt?.at && s.lastOutcome !== stats.lastAttempt.ok) {
       s.lastOutcome = stats.lastAttempt.ok;

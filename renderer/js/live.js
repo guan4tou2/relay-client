@@ -60,6 +60,7 @@ function sampleRates() {
 function reconcileStatus(list) {
   const arr = Array.isArray(list) ? list : [];
   const runningIds = new Set(arr.filter(s => s.running).map(s => s.id));
+  activeMonitor?.routes(runningIds);
   arr.forEach(s => {
     if (!s.running) return;
     const cur = state.sessions[s.id];
@@ -78,6 +79,7 @@ function reconcileStatus(list) {
 
 // Resume with a fresh sampling baseline. Sleep time is not a burst of traffic.
 window.api.onDesktopResume?.(gap=>{
+  activeMonitor?.refresh();
   for (const s of Object.values(state.sessions)) {
     if (s.status !== 'running') continue;
     s._seen = false;
